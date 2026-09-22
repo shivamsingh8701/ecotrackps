@@ -72,7 +72,12 @@ function EcoTrack() {
   const updateNumber = (field: FieldName, raw: string) => {
     const value = raw === "" ? 0 : Number(raw);
     setInputs((current) => ({ ...current, [field]: Number.isFinite(value) ? value : 0 }));
-    setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
+    setErrors((current) => {
+      const next = { ...current };
+      delete next[field];
+      delete next.form;
+      return next;
+    });
   };
 
   const handleCalculate = (event: FormEvent) => {
@@ -110,8 +115,6 @@ function EcoTrack() {
   })) : [], [result]);
   const biggest = breakdown.reduce<(typeof breakdown)[number] | null>((max, item) => !max || item.value > max.value ? item : max, null);
   const simulation = calculatedInputs ? simulateCarReduction(calculatedInputs, carReduction) : null;
-  const potentialReduction = simulation?.reduction ?? 0;
-
   return (
     <main className="min-h-screen overflow-hidden bg-background text-foreground">
       <Header mobileOpen={mobileOpen} setMobileOpen={setMobileOpen} />
@@ -182,7 +185,7 @@ function EcoTrack() {
       </section>
 
       {result && calculatedInputs && (
-        <ResultsDashboard ref={resultRef} result={result} breakdown={breakdown} biggest={biggest} history={history} clearHistory={clearHistory} carReduction={carReduction} setCarReduction={setCarReduction} simulation={simulation} />
+        <ResultsDashboard sectionRef={resultRef} result={result} breakdown={breakdown} biggest={biggest} history={history} clearHistory={clearHistory} carReduction={carReduction} setCarReduction={setCarReduction} simulation={simulation} />
       )}
 
       {!result && <EmptyDashboard history={history} clearHistory={clearHistory} />}
@@ -225,13 +228,13 @@ function InputCard({ icon, title, description, children }: { icon: React.ReactNo
   return <section className="rounded-lg border border-border bg-background p-5 shadow-sm sm:p-6"><div className="mb-6 flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-md bg-secondary text-primary [&_svg]:size-5">{icon}</span><div className="min-w-0"><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">{description}</p></div></div>{children}</section>;
 }
 
-function NumberField({ id, label, unit, icon, value, error, onChange }: { id: string; label: string; unit: string; icon?: React.ReactNode; value: number; error?: string; onChange: (value: string) => void }) {
+function NumberField({ id, label, unit, icon, value, error, onChange }: { id: string; label: string; unit: string; icon?: React.ReactNode; value: number; error: string | undefined; onChange: (value: string) => void }) {
   const errorId = `${id}-error`;
   return <div><label htmlFor={id} className="mb-2 flex min-h-10 items-end gap-2 text-sm font-medium">{icon && <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>}{label}</label><div className="relative"><Input id={id} type="number" min="0" step="0.1" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} className="h-11 pr-20" /><span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">{unit}</span></div>{error && <p id={errorId} role="alert" className="mt-1.5 text-xs text-destructive">{error}</p>}</div>;
 }
 
-function ResultsDashboard({ result, breakdown, biggest, history, clearHistory, carReduction, setCarReduction, simulation }: { result: CarbonResult; breakdown: Array<{ name: string; value: number; key: keyof typeof CATEGORY_LABELS }>; biggest: { name: string; value: number; key: keyof typeof CATEGORY_LABELS } | null; history: HistoryEntry[]; clearHistory: () => void; carReduction: number; setCarReduction: (value: number) => void; simulation: ReturnType<typeof simulateCarReduction> | null }) {
-  return <section ref={resultRef} id="dashboard" className="scroll-mt-20 py-20">
+function ResultsDashboard({ sectionRef, result, breakdown, biggest, history, clearHistory, carReduction, setCarReduction, simulation }: { sectionRef: React.RefObject<HTMLElement | null>; result: CarbonResult; breakdown: Array<{ name: string; value: number; key: keyof typeof CATEGORY_LABELS }>; biggest: { name: string; value: number; key: keyof typeof CATEGORY_LABELS } | null; history: HistoryEntry[]; clearHistory: () => void; carReduction: number; setCarReduction: (value: number) => void; simulation: ReturnType<typeof simulateCarReduction> | null }) {
+  return <section ref={sectionRef} id="dashboard" className="scroll-mt-20 py-20">
     <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><SectionHeading eyebrow="Your dashboard" title="Your estimated daily footprint" description="A clear view of your estimated impact, based only on the information you entered." /><Button variant="outline" asChild><a href="#calculator"><RotateCcw /> Update inputs</a></Button></div>
       <div className="mt-10 grid gap-5 lg:grid-cols-3">
