@@ -49,7 +49,7 @@ export const dayKey = (d: Date | string = new Date()) => {
   return `${date.getFullYear()}-${m}-${day}`;
 };
 const dayToDate = (key: string) => {
-  const [y, m, d] = key.split("-").map(Number);
+  const [y = 0, m = 1, d = 1] = key.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
 const diffDays = (a: string, b: string) => Math.round((dayToDate(b).getTime() - dayToDate(a).getTime()) / 86400000);
@@ -69,7 +69,7 @@ export function computeStreaks(days: string[], today = dayKey()) {
   let longest = 0;
   let run = 0;
   for (let i = 0; i < days.length; i++) {
-    run = i > 0 && diffDays(days[i - 1], days[i]) === 1 ? run + 1 : 1;
+    run = i > 0 && diffDays(days[i - 1]!, days[i]!) === 1 ? run + 1 : 1;
     longest = Math.max(longest, run);
   }
   const last = days[days.length - 1];
@@ -90,7 +90,7 @@ export const LEVELS = [
 
 export function levelInfo(xp: number) {
   const index = LEVELS.reduce((acc, l, i) => (xp >= l.min ? i : acc), 0);
-  const current = LEVELS[index];
+  const current = LEVELS[index] ?? LEVELS[0];
   const next = LEVELS[index + 1] ?? null;
   const progress = next ? (xp - current.min) / (next.min - current.min) : 1;
   return { ...current, next, progress, toNext: next ? next.min - xp : 0 };
@@ -169,7 +169,7 @@ export function dailyChallenge(s: ProgressState, today = dayKey()) {
     return { kind: "energy" as const, id: `daily-energy-${today}`, title: "Energy Check", label: "Analyse your appliance energy consumption.", xp: 100 };
   }
   const seed = today.split("-").reduce((t, n) => t + Number(n), 0);
-  const cat = cats[seed % cats.length];
+  const cat = cats[seed % cats.length] ?? cats[0]!;
   return { kind: "quest" as const, category: cat, id: `daily-${cat}-${today}`, title: CATEGORY_QUEST[cat].title, label: CATEGORY_QUEST[cat].label, xp: 100 };
 }
 
