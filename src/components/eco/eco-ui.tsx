@@ -77,11 +77,11 @@ export function XpInfo() {
   return (
     <TooltipProvider delayDuration={150}>
       <Tooltip>
-        <TooltipTrigger className="inline-grid size-5 place-items-center rounded-full text-muted-foreground hover:text-foreground" aria-label="What are EcoPoints?">
+        <TooltipTrigger className="inline-grid size-5 place-items-center rounded-full text-muted-foreground hover:text-foreground" aria-label="What is Eco XP?">
           <Info className="size-3.5" />
         </TooltipTrigger>
         <TooltipContent className="max-w-64 text-xs leading-5">
-          EcoPoints represent your EcoTrack activity and learning progress. They are not a scientific measure of environmental impact.
+          Eco XP measures your EcoTrack activity and learning progress. It is not a scientific measure of environmental impact.
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -114,7 +114,7 @@ export function ProfileCard({ progress, compact = false }: { progress: ProgressS
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold">{lvl.name}</p>
           <p className="mt-1 flex items-center gap-1 text-sm tabular-nums text-muted-foreground">
-            {xp.toLocaleString()} {lvl.next ? `/ ${lvl.next.min.toLocaleString()}` : ""} EcoPoints <XpInfo />
+            {xp.toLocaleString()} {lvl.next ? `/ ${lvl.next.min.toLocaleString()}` : ""} Eco XP <XpInfo />
           </p>
           <div className="mt-2">
             <ProgressBar value={lvl.progress} label="Progress to next level" />

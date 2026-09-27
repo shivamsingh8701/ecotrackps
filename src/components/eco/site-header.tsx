@@ -28,10 +28,10 @@ export function SiteHeader() {
             <Link
               key={l.label}
               to={l.to}
-              hash={l.hash}
+              {...(l.hash ? { hash: l.hash } : {})}
               className="text-sm text-muted-foreground transition-colors hover:text-foreground"
               activeOptions={{ includeHash: true }}
-              activeProps={l.to === "/challenges" ? { className: "text-foreground font-medium" } : undefined}
+              activeProps={l.to === "/challenges" ? { className: "text-foreground font-medium" } : {}}
             >
               {l.label}
             </Link>
@@ -55,7 +55,7 @@ export function SiteHeader() {
         <nav className="border-t border-border bg-background px-5 py-4 lg:hidden" aria-label="Mobile navigation">
           <div className="mx-auto flex max-w-7xl flex-col gap-1">
             {LINKS.map((l) => (
-              <Link key={l.label} to={l.to} hash={l.hash} onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              <Link key={l.label} to={l.to} {...(l.hash ? { hash: l.hash } : {})} onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
                 {l.label}
               </Link>
             ))}

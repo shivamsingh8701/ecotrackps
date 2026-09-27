@@ -46,6 +46,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { GamificationPanel } from "@/components/eco/gamification-panel";
+import { recordCalculation, recordEnergyAnalysis, recordSimulation, updateProgress, useProgress } from "@/lib/gamification";
 import {
   calculateFootprint,
   CATEGORY_LABELS,
@@ -195,6 +197,7 @@ function EcoTrack() {
 
     setResult(nextResult);
     setCalculatedInputs(parsed.data);
+    updateProgress((s) => recordCalculation(s, parsed.data, nextResult));
     setHistory(nextHistory);
     setErrors({});
 
@@ -237,6 +240,11 @@ function EcoTrack() {
     null,
   );
   const simulation = calculatedInputs ? simulateCarReduction(calculatedInputs, carReduction) : null;
+  const commitSimulation = (value: number) => {
+    if (!calculatedInputs) return;
+    const sim = simulateCarReduction(calculatedInputs, value);
+    updateProgress((s) => recordSimulation(s, "whatif-car", String(value), sim.current, sim.after));
+  };
 
   return (
     <main id="top" className="min-h-screen overflow-hidden bg-background text-foreground">
@@ -432,10 +440,12 @@ function EcoTrack() {
           setCarReduction={setCarReduction}
           simulation={simulation}
           calculatedInputs={calculatedInputs}
+          commitSimulation={commitSimulation}
         />
       )}
 
       {!result && <EmptyDashboard history={history} clearHistory={clearHistory} historyWarning={historyWarning} />}
+      <ProgressSection />
       <HowItWorks />
       <Methodology />
       <Footer />
@@ -652,6 +662,7 @@ function ResultsDashboard({
   setCarReduction,
   simulation,
   calculatedInputs,
+  commitSimulation,
 }: {
   sectionRef: RefObject<HTMLElement | null>;
   result: CarbonResult;
@@ -664,6 +675,7 @@ function ResultsDashboard({
   setCarReduction: (value: number) => void;
   simulation: ReturnType<typeof simulateCarReduction> | null;
   calculatedInputs: LifestyleInputs;
+  commitSimulation: (value: number) => void;
 }) {
   const hasCarTravel = calculatedInputs.car > 0;
   const weekly = result.total * 7;
@@ -727,7 +739,10 @@ function ResultsDashboard({
           carReduction={carReduction}
           setCarReduction={setCarReduction}
           simulation={simulation}
+          commitSimulation={commitSimulation}
         />
+
+        <EnergyCheck />
 
         <HistoryList history={history} clearHistory={clearHistory} />
         <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">
@@ -832,7 +847,9 @@ function WhatIfPanel({
   carReduction,
   setCarReduction,
   simulation,
+  commitSimulation,
 }: {
+  commitSimulation: (value: number) => void;
   hasCarTravel: boolean;
   carReduction: number;
   setCarReduction: (value: number) => void;
@@ -858,6 +875,7 @@ function WhatIfPanel({
               step={5}
               value={[carReduction]}
               onValueChange={(value) => setCarReduction(value[0] ?? 0)}
+              onValueCommit={(value) => commitSimulation(value[0] ?? 0)}
               aria-label="Car travel reduction percentage"
               disabled={!hasCarTravel}
             />
@@ -871,6 +889,87 @@ function WhatIfPanel({
           <MetricBox label="After change" value={formatKg(simulation?.after ?? 0)} />
           <MetricBox label="Potential reduction" value={`${formatKg(simulation?.reduction ?? 0)}/day`} highlight />
         </div>
+      </div>
+    </section>
+  );
+}
+
+function ProgressSection() {
+  const progress = useProgress();
+  if (!progress) return null;
+  return (
+    <section id="progress" className="scroll-mt-20 border-t border-border py-16 sm:py-20">
+      <div className="mx-auto max-w-7xl px-5 sm:px-8 lg:px-10">
+        <SectionHeading
+          eyebrow="Eco XP"
+          title="Your EcoTrack progress"
+          description="Earn Eco XP for calculating, exploring scenarios and completing challenges. Scenarios are simulated estimates, not real reductions."
+        />
+        <div className="mt-9">
+          <GamificationPanel progress={progress} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type ApplianceRow = { name: string; watts: string; hours: string };
+
+function EnergyCheck() {
+  const [rows, setRows] = useState<ApplianceRow[]>([
+    { name: "", watts: "", hours: "" },
+    { name: "", watts: "", hours: "" },
+    { name: "", watts: "", hours: "" },
+  ]);
+  const [result, setResultState] = useState<{ kwh: number; top: string; topKwh: number } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const update = (i: number, key: keyof ApplianceRow, value: string) =>
+    setRows((r) => r.map((row, idx) => (idx === i ? { ...row, [key]: value } : row)));
+
+  const analyse = () => {
+    const items = rows
+      .map((r, i) => ({ name: r.name.trim() || `Appliance ${i + 1}`, kwh: (parseNumberInput(r.watts) * parseNumberInput(r.hours)) / 1000 }))
+      .filter((x) => Number.isFinite(x.kwh) && x.kwh > 0);
+    if (rows.some((r) => parseNumberInput(r.watts) < 0 || parseNumberInput(r.hours) < 0 || parseNumberInput(r.hours) > 24)) {
+      setError("Use watts of 0 or more and hours between 0 and 24.");
+      return;
+    }
+    if (!items.length) {
+      setError("Enter the power (watts) and daily hours for at least one appliance.");
+      return;
+    }
+    setError(null);
+    const top = items.reduce((a, b) => (b.kwh > a.kwh ? b : a));
+    const kwh = items.reduce((t, x) => t + x.kwh, 0);
+    setResultState({ kwh, top: top.name, topKwh: top.kwh });
+    updateProgress((s) => recordEnergyAnalysis(s, kwh, top.name));
+  };
+
+  return (
+    <section className="mt-5 rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8" aria-label="Appliance energy check">
+      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase text-primary"><Zap className="size-3.5" /> Appliance energy check</p>
+      <h3 className="mt-3 text-2xl font-semibold leading-tight">Find your highest-consuming appliance.</h3>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+        Enter the rated power from the appliance label and how many hours you use it per day. Energy = watts × hours ÷ 1000.
+      </p>
+      <div className="mt-6 grid gap-3">
+        {rows.map((r, i) => (
+          <div key={i} className="grid grid-cols-[1fr_5.5rem_5rem] gap-2 sm:grid-cols-[1fr_8rem_8rem]">
+            <Input aria-label={`Appliance ${i + 1} name`} placeholder={`Appliance ${i + 1}`} value={r.name} onChange={(e) => update(i, "name", e.target.value)} />
+            <Input aria-label={`Appliance ${i + 1} watts`} placeholder="Watts" inputMode="decimal" type="number" min={0} value={r.watts} onChange={(e) => update(i, "watts", e.target.value)} />
+            <Input aria-label={`Appliance ${i + 1} hours per day`} placeholder="Hours" inputMode="decimal" type="number" min={0} max={24} value={r.hours} onChange={(e) => update(i, "hours", e.target.value)} />
+          </div>
+        ))}
+      </div>
+      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
+      <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
+        <Button onClick={analyse} className="w-full sm:w-fit"><Zap /> Analyse energy use</Button>
+        {result && (
+          <p role="status" className="text-sm animate-in fade-in duration-500">
+            Total {numberFormat.format(result.kwh)} kWh/day · Highest: <span className="font-semibold">{result.top}</span> ({numberFormat.format(result.topKwh)} kWh/day)
+          </p>
+        )}
       </div>
     </section>
   );
