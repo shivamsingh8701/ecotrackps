@@ -33,50 +33,8 @@ function ChallengesPage() {
         {!progress ? null : (
           <div className="mt-8 grid gap-5 lg:grid-cols-3">
             <ProfileCard progress={progress} />
-            <section className="rounded-lg border border-border bg-card p-6 shadow-sm lg:col-span-2">
-              <p className="text-xs font-semibold uppercase text-primary">Today's challenge</p>
-              {(() => {
-                const d = dailyChallenge(progress);
-                return (
-                  <>
-                    <h2 className="mt-3 text-xl font-semibold">{d.title}</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">{d.label}</p>
-                    <p className="mt-3 text-sm font-medium">{progress.challenges[d.id] ? "Complete" : "In progress"} · +{d.xp} XP</p>
-                    <Button className="mt-4" asChild><Link to="/" hash="calculator">Go to calculator</Link></Button>
-                  </>
-                );
-              })()}
-              <h3 className="mt-8 font-semibold">Weekly challenges</h3>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {weeklyChallenges(progress).map((w) => (
-                  <div key={w.id} className="rounded-md border border-border p-4">
-                    <p className="font-medium">{w.title}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{w.label}</p>
-                    <div className="mt-3"><ProgressBar value={w.current / w.target} label={w.title} /></div>
-                    <p className="mt-1 text-xs text-muted-foreground">{w.current} / {w.target} · +{w.xp} XP</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-            <section className="lg:col-span-3">
-              <h2 className="text-xl font-semibold">Achievements</h2>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {ACHIEVEMENTS.map((a) => {
-                  const date = progress.achievements[a.id];
-                  const p = a.progress(progress);
-                  return (
-                    <div key={a.id} className={`rounded-lg border border-border bg-card p-4 ${date ? "" : "opacity-70"}`}>
-                      <AchievementIcon icon={a.icon} locked={!date} className="size-5 text-primary" />
-                      <p className="mt-2 font-medium">{!date && a.mystery ? "Mystery achievement" : a.title}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{date ? a.description : a.requirement}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">
-                        {date ? `Unlocked ${new Date(date).toLocaleDateString()} · +${a.xp} XP` : `${p.current} / ${p.target}`}
-                      </p>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
+            <GamificationPanel progress={progress} />
+            <Button className="w-fit" asChild><Link to="/" hash="calculator">Go to calculator</Link></Button>
           </div>
         )}
       </div>
