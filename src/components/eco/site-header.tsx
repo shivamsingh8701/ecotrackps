@@ -31,7 +31,7 @@ export function SiteHeader() {
               {...(l.hash ? { hash: l.hash } : {})}
               className="text-sm text-muted-foreground transition-colors hover:text-foreground"
               activeOptions={{ includeHash: true }}
-              activeProps={l.to === "/challenges" ? { className: "text-foreground font-medium" } : undefined}
+              activeProps={l.to === "/challenges" ? { className: "text-foreground font-medium" } : {}}
             >
               {l.label}
             </Link>
