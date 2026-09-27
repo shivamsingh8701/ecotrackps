@@ -2,8 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
 import { SiteHeader } from "@/components/eco/site-header";
-import { AchievementIcon, ProfileCard, ProgressBar } from "@/components/eco/eco-ui";
-import { ACHIEVEMENTS, dailyChallenge, useProgress, weeklyChallenges } from "@/lib/gamification";
+import { GamificationPanel } from "@/components/eco/gamification-panel";
+import { useProgress } from "@/lib/gamification";
 
 export const Route = createFileRoute("/challenges")({
   head: () => ({
@@ -31,8 +31,7 @@ function ChallengesPage() {
           Progress here rewards tracking and experimenting in EcoTrack. Simulations are scenarios, not real reductions.
         </p>
         {!progress ? null : (
-          <div className="mt-8 grid gap-5 lg:grid-cols-3">
-            <ProfileCard progress={progress} />
+          <div className="mt-8 grid gap-5">
             <GamificationPanel progress={progress} />
             <Button className="w-fit" asChild><Link to="/" hash="calculator">Go to calculator</Link></Button>
           </div>
