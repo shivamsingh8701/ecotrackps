@@ -149,7 +149,7 @@ export function dailyChallenge(s: ProgressState, today = dayKey()): DailyChallen
     { id: `daily-whatif3-${today}`, title: "Compare 3 scenarios", label: "Run 3 What-If scenarios and compare the results.", xp, current: Math.min(simsToday.length, 3), target: 3 },
     { id: `daily-energy-${today}`, title: "Find your top appliance", label: "Run the appliance energy check to find your highest-consuming appliance.", xp, current: s.energyAnalyses.some((e) => isToday(e.date, today)) ? 1 : 0, target: 1 },
   ];
-  if (s.baseline.car > 0) {
+  if (Array.isArray(s.baseline.trips) || s.baseline.electricity > 0) {
     options.push({ id: `daily-lower-${today}`, title: "Create a lower-footprint scenario", label: "Use the What-If slider to create a scenario with a lower estimated footprint.", xp, current: simsToday.some((x) => x.after < x.current - 1e-6) ? 1 : 0, target: 1 });
   }
   const seed = today.split("-").reduce((t, n) => t + Number(n), 0);
