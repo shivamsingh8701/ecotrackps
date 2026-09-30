@@ -15,6 +15,7 @@ import {
   Leaf,
   Lightbulb,
   Menu,
+  Plus,
   Recycle,
   RotateCcw,
   ShieldCheck,
@@ -104,7 +105,7 @@ export const Route = createFileRoute("/")({
 type HistoryEntry = CarbonResult & { id: string; date: string };
 type TripDraft = { mode: TransportMode; vehicleId: string | null; km: string };
 type FoodDraft = { itemId: string; grams: string };
-type Errors = Record<string, string>;
+type Errors = { [key: string]: string | undefined; form?: string; electricity?: string; waste?: string };
 
 const emptyTrip = (): TripDraft => ({ mode: "motorcycle", vehicleId: "tw-moto-125", km: "" });
 
@@ -423,8 +424,8 @@ function EcoTrack() {
           history={history}
           clearHistory={clearHistory}
           historyWarning={historyWarning}
-          carReduction={carReduction}
-          setCarReduction={setCarReduction}
+          scenario={scenario}
+          setScenario={setScenario}
           simulation={simulation}
           calculatedInputs={calculatedInputs}
           commitSimulation={commitSimulation}
@@ -595,7 +596,7 @@ function NumberField({
   placeholder,
   onChange,
 }: {
-  id: FieldName;
+  id: string;
   label: string;
   unit: string;
   icon?: ReactNode;
@@ -1139,6 +1140,55 @@ function parseNumberInput(value: string) {
   return Number(value);
 }
 
-function isFieldName(value: string): value is FieldName {
-  return FIELD_NAMES.includes(value as FieldName);
+
+function FactorNote({ factorId }: { factorId: string }) {
+  const f = getFactor(factorId);
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="link" size="sm" className="mt-2 h-auto px-0 text-xs">
+          <Info /> Why this factor? ({f.factor} {f.unit})
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 max-w-[90vw]"><FactorDetails factor={f} /></PopoverContent>
+    </Popover>
+  );
+}
+
+function TripRow({ index, trip, error, onChange, onRemove }: { index: number; trip: TripDraft; error?: string; onChange: (t: TripDraft) => void; onRemove?: () => void }) {
+  const vehicles = vehiclesForMode(trip.mode);
+  const km = parseNumberInput(trip.km);
+  const f = trip.vehicleId && trip.mode !== "other" ? getFactor(trip.vehicleId) : null;
+  return (
+    <div className="rounded-md border border-border p-3">
+      <div className="grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_7rem_auto]">
+        <Select value={trip.mode} onValueChange={(m: TransportMode) => onChange({ ...trip, mode: m, vehicleId: vehiclesForMode(m)[0]?.id ?? null })}>
+          <SelectTrigger className="h-11" aria-label={`Vehicle ${index + 1} mode`}><SelectValue /></SelectTrigger>
+          <SelectContent>{TRANSPORT_MODES.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
+        </Select>
+        {vehicles.length > 0 ? (
+          <Select value={trip.vehicleId ?? undefined} onValueChange={(v) => onChange({ ...trip, vehicleId: v })}>
+            <SelectTrigger className="h-11" aria-label={`Vehicle ${index + 1} category and fuel`}><SelectValue /></SelectTrigger>
+            <SelectContent>{vehicles.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}</SelectContent>
+          </Select>
+        ) : (
+          <p className="flex items-center text-xs text-muted-foreground">No verified factor for this mode — distance is recorded but not quantified.</p>
+        )}
+        <div className="relative">
+          <Input aria-label={`Vehicle ${index + 1} distance per day`} type="number" min="0" inputMode="decimal" placeholder="0" value={trip.km}
+            aria-invalid={Boolean(error)} onChange={(e) => onChange({ ...trip, km: e.target.value })} className="h-11 pr-14" />
+          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">km/day</span>
+        </div>
+        {onRemove && <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Remove vehicle ${index + 1}`} onClick={onRemove}><X /></Button>}
+      </div>
+      {error && <p role="alert" className="mt-1 text-xs text-destructive">{error}</p>}
+      {f && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+          <span>{Number.isFinite(km) ? km : 0} {f.activityUnit} × {f.factor} {f.unit} = {numberFormat.format((Number.isFinite(km) ? km : 0) * f.factor)} kgCO₂ (estimate)</span>
+          <FactorNote factorId={f.id} />
+        </div>
+      )}
+      {trip.mode === "bus" && <p className="mt-1 text-xs text-muted-foreground">City bus only; the source factor does not apply to BRTS or intercity buses.</p>}
+    </div>
+  );
 }
