@@ -49,17 +49,35 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { GamificationPanel } from "@/components/eco/gamification-panel";
 import { recordCalculation, recordEnergyAnalysis, recordSimulation, updateProgress, useProgress } from "@/lib/gamification";
 import {
+  applianceEstimate,
   calculateFootprint,
+  calculationLines,
+  CATEGORY_GAS,
   CATEGORY_LABELS,
-  EMISSION_FACTORS,
+  CATEGORY_SOURCE,
+  coachAdvice,
+  ELECTRICITY_FACTOR_ID,
+  FOOD_FACTORS,
+  gasUnit,
+  getFactor,
+  hasActivity,
   lifestyleSchema,
-  RECOMMENDATIONS,
-  simulateCarReduction,
+  quantifiedTripKm,
+  simulateScenario,
+  TRANSPORT_MODES,
+  vehiclesForMode,
+  WASTE_NOT_QUANTIFIED,
+  WASTE_PATHWAYS,
   type CarbonResult,
-  type FoodType,
+  type Category,
   type LifestyleInputs,
-  type WasteType,
+  type Scenario,
+  type TransportMode,
+  type WastePathway,
 } from "@/lib/carbon-calculator";
+import { Switch } from "@/components/ui/switch";
+import { FACTOR_VARIATION, FactorDetails, Methodology, SCIENTIFIC_DISCLAIMER, VerificationTable } from "@/components/eco/methodology";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -84,41 +102,33 @@ export const Route = createFileRoute("/")({
 });
 
 type HistoryEntry = CarbonResult & { id: string; date: string };
-type FieldName = "car" | "twoWheeler" | "bus" | "electricity" | "waste";
-type NumberInputs = Record<FieldName, string>;
+type TripDraft = { mode: TransportMode; vehicleId: string | null; km: string };
+type FoodDraft = { itemId: string; grams: string };
+type Errors = Record<string, string>;
 
-const EMPTY_NUMBER_INPUTS: NumberInputs = {
-  car: "",
-  twoWheeler: "",
-  bus: "",
-  electricity: "",
-  waste: "",
-};
+const emptyTrip = (): TripDraft => ({ mode: "motorcycle", vehicleId: "tw-moto-125", km: "" });
 
-const STORAGE_KEY = "ecotrack-history-v1";
-const numberFormat = new Intl.NumberFormat("en-IN", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const compactNumberFormat = new Intl.NumberFormat("en-IN", {
-  maximumFractionDigits: 2,
-});
-const formatKg = (value: number) => `${numberFormat.format(value)} kg CO₂e`;
+const STORAGE_KEY = "ecotrack-history-v2";
+const numberFormat = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const compactNumberFormat = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+const formatKg = (value: number) => `${numberFormat.format(value)} kg`;
+const formatCategory = (value: number, key: Category) => `${numberFormat.format(value)} ${gasUnit(CATEGORY_GAS[key])}`;
 
-const FIELD_NAMES: FieldName[] = ["car", "twoWheeler", "bus", "electricity", "waste"];
 const CHART_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
 
 function EcoTrack() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [numberInputs, setNumberInputs] = useState<NumberInputs>(EMPTY_NUMBER_INPUTS);
-  const [food, setFood] = useState<FoodType>("mixed");
-  const [wasteType, setWasteType] = useState<WasteType>("mixed");
-  const [errors, setErrors] = useState<Partial<Record<FieldName | "form", string>>>({});
+  const [trips, setTrips] = useState<TripDraft[]>([emptyTrip()]);
+  const [electricity, setElectricity] = useState("");
+  const [foods, setFoods] = useState<FoodDraft[]>([{ itemId: "food-rice", grams: "" }, { itemId: "food-wheat", grams: "" }]);
+  const [waste, setWaste] = useState("");
+  const [wastePathway, setWastePathway] = useState<WastePathway>("other");
+  const [errors, setErrors] = useState<Errors>({});
   const [historyWarning, setHistoryWarning] = useState<string | null>(null);
   const [result, setResult] = useState<CarbonResult | null>(null);
   const [calculatedInputs, setCalculatedInputs] = useState<LifestyleInputs | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const [carReduction, setCarReduction] = useState(20);
+  const [scenario, setScenario] = useState<Scenario>({ travelKmLess: 0, kwhLess: 0 });
   const [showElectricityHelp, setShowElectricityHelp] = useState(false);
   const resultRef = useRef<HTMLElement>(null);
 
@@ -138,66 +148,61 @@ function EcoTrack() {
     }
   }, []);
 
-  const currentInputs = useMemo<LifestyleInputs>(
-    () => ({
-      car: parseNumberInput(numberInputs.car),
-      twoWheeler: parseNumberInput(numberInputs.twoWheeler),
-      bus: parseNumberInput(numberInputs.bus),
-      electricity: parseNumberInput(numberInputs.electricity),
-      food,
-      waste: parseNumberInput(numberInputs.waste),
-      wasteType,
-    }),
-    [food, numberInputs, wasteType],
-  );
-
-  const updateNumber = (field: FieldName, raw: string) => {
-    setNumberInputs((current) => ({ ...current, [field]: raw }));
+  const clearError = (key: string) =>
     setErrors((current) => {
       const next = { ...current };
-      delete next[field];
+      delete next[key];
       delete next.form;
       return next;
     });
-  };
 
   const resetInputs = () => {
-    setNumberInputs(EMPTY_NUMBER_INPUTS);
-    setFood("mixed");
-    setWasteType("mixed");
+    setTrips([emptyTrip()]);
+    setElectricity("");
+    setFoods([{ itemId: "food-rice", grams: "" }, { itemId: "food-wheat", grams: "" }]);
+    setWaste("");
+    setWastePathway("other");
     setErrors({});
   };
 
   const handleCalculate = (event: FormEvent) => {
     event.preventDefault();
-    const parsed = lifestyleSchema.safeParse(currentInputs);
-    if (!parsed.success) {
-      const nextErrors: Partial<Record<FieldName | "form", string>> = {};
-      parsed.error.issues.forEach((issue) => {
-        const field = issue.path[0];
-        if (typeof field === "string" && isFieldName(field)) nextErrors[field] = issue.message;
-      });
-      setErrors(nextErrors);
-      return;
-    }
-
-    const activityTotal = FIELD_NAMES.reduce((total, field) => total + parsed.data[field], 0);
-    if (activityTotal === 0) {
-      setErrors({ form: "Enter at least one daily activity value to calculate your footprint." });
-      return;
-    }
-
-    const nextResult = calculateFootprint(parsed.data);
-    const entry: HistoryEntry = {
-      ...nextResult,
-      id: crypto.randomUUID(),
-      date: new Date().toISOString(),
+    const next: Errors = {};
+    const bad = (v: number) => !Number.isFinite(v) || v < 0;
+    const inputs: LifestyleInputs = {
+      trips: trips.map((t, i) => {
+        const km = parseNumberInput(t.km);
+        if (bad(km)) next[`trip-${i}`] = "Please enter a value of 0 or more.";
+        return { mode: t.mode, vehicleId: t.vehicleId, km };
+      }),
+      electricity: parseNumberInput(electricity),
+      foods: foods.map((f, i) => {
+        const grams = parseNumberInput(f.grams);
+        if (bad(grams)) next[`food-${i}`] = "Please enter a value of 0 or more.";
+        return { itemId: f.itemId, grams };
+      }),
+      waste: parseNumberInput(waste),
+      wastePathway,
     };
+    if (bad(inputs.electricity)) next.electricity = "Please enter a value of 0 or more.";
+    if (bad(inputs.waste)) next.waste = "Please enter a value of 0 or more.";
+    if (Object.keys(next).length || !lifestyleSchema.safeParse(inputs).success) {
+      setErrors(next);
+      return;
+    }
+    if (!hasActivity(inputs)) {
+      setErrors({ form: "Add at least one lifestyle activity to calculate your footprint." });
+      return;
+    }
+
+    const nextResult = calculateFootprint(inputs);
+    const entry: HistoryEntry = { ...nextResult, id: crypto.randomUUID(), date: new Date().toISOString() };
     const nextHistory = [entry, ...history].slice(0, 20);
 
     setResult(nextResult);
-    setCalculatedInputs(parsed.data);
-    updateProgress((s) => recordCalculation(s, parsed.data, nextResult));
+    setCalculatedInputs(inputs);
+    setScenario({ travelKmLess: 0, kwhLess: 0 });
+    updateProgress((s) => recordCalculation(s, inputs, nextResult));
     setHistory(nextHistory);
     setErrors({});
 
@@ -221,29 +226,34 @@ function EcoTrack() {
     }
   };
 
-  const breakdown = useMemo(
+  const breakdown = useMemo<BreakdownItem[]>(
     () =>
       result
-        ? (Object.keys(CATEGORY_LABELS) as Array<keyof typeof CATEGORY_LABELS>).map((key, index) => ({
-            name: CATEGORY_LABELS[key],
-            value: Number(result[key].toFixed(3)),
-            displayValue: formatKg(result[key]),
-            key,
-            color: CHART_COLORS[index] ?? "var(--primary)",
-          }))
+        ? (Object.keys(CATEGORY_LABELS) as Category[]).map((key, index) => {
+            const raw = result[key];
+            const quantified = typeof raw === "number";
+            return {
+              name: CATEGORY_LABELS[key],
+              value: quantified ? Number(raw.toFixed(3)) : 0,
+              displayValue: quantified ? formatCategory(raw, key) : "Not quantified",
+              key,
+              color: CHART_COLORS[index] ?? "var(--primary)",
+              quantified,
+              source: CATEGORY_SOURCE[key],
+            };
+          })
         : [],
     [result],
   );
 
-  const biggest = breakdown.reduce<(typeof breakdown)[number] | null>(
-    (max, item) => (!max || item.value > max.value ? item : max),
-    null,
-  );
-  const simulation = calculatedInputs ? simulateCarReduction(calculatedInputs, carReduction) : null;
-  const commitSimulation = (value: number) => {
+  const biggest = breakdown
+    .filter((b) => b.quantified && b.value > 0)
+    .reduce<BreakdownItem | null>((max, item) => (!max || item.value > max.value ? item : max), null);
+  const simulation = calculatedInputs ? simulateScenario(calculatedInputs, scenario) : null;
+  const commitSimulation = (s: Scenario) => {
     if (!calculatedInputs) return;
-    const sim = simulateCarReduction(calculatedInputs, value);
-    updateProgress((s) => recordSimulation(s, "whatif-car", String(value), sim.current, sim.after));
+    const sim = simulateScenario(calculatedInputs, s);
+    updateProgress((p) => recordSimulation(p, "whatif-car", `${s.travelKmLess}-${s.kwhLess}`, sim.current, sim.after));
   };
 
   return (
@@ -297,110 +307,87 @@ function EcoTrack() {
           </div>
 
           <form onSubmit={handleCalculate} noValidate className="mt-9 grid gap-5 lg:grid-cols-2">
-            <InputCard icon={<Car />} title="Transportation" description="Enter the distance you usually travel each day.">
-              <div className="grid gap-4 sm:grid-cols-3">
-                <NumberField
-                  id="car"
-                  label="Car distance"
-                  unit="km/day"
-                  icon={<Car />}
-                  value={numberInputs.car}
-                  error={errors.car}
-                  placeholder="0"
-                  onChange={(value) => updateNumber("car", value)}
-                />
-                <NumberField
-                  id="twoWheeler"
-                  label="Bike / scooter"
-                  unit="km/day"
-                  icon={<Bike />}
-                  value={numberInputs.twoWheeler}
-                  error={errors.twoWheeler}
-                  placeholder="0"
-                  onChange={(value) => updateNumber("twoWheeler", value)}
-                />
-                <NumberField
-                  id="bus"
-                  label="Bus / public transport"
-                  unit="km/day"
-                  icon={<Bus />}
-                  value={numberInputs.bus}
-                  error={errors.bus}
-                  placeholder="0"
-                  onChange={(value) => updateNumber("bus", value)}
-                />
+            <InputCard icon={<Car />} title="Transportation" description="Add each vehicle you use on a typical day.">
+              <div className="grid gap-4">
+                {trips.map((trip, i) => (
+                  <TripRow
+                    key={i}
+                    index={i}
+                    trip={trip}
+                    error={errors[`trip-${i}`]}
+                    onChange={(next) => { setTrips((t) => t.map((x, idx) => (idx === i ? next : x))); clearError(`trip-${i}`); }}
+                    onRemove={trips.length > 1 ? () => setTrips((t) => t.filter((_, idx) => idx !== i)) : undefined}
+                  />
+                ))}
+                <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setTrips((t) => [...t, emptyTrip()])}>
+                  <Plus /> Add vehicle
+                </Button>
               </div>
             </InputCard>
 
-            <InputCard icon={<Zap />} title="Electricity" description="Use your approximate daily household electricity consumption.">
+            <InputCard icon={<Zap />} title="Electricity" description="Your approximate daily electricity consumption (India grid).">
               <NumberField
                 id="electricity"
                 label="Daily electricity consumption"
                 unit="kWh/day"
-                value={numberInputs.electricity}
+                value={electricity}
                 error={errors.electricity}
                 placeholder="0"
-                onChange={(value) => updateNumber("electricity", value)}
+                onChange={(value) => { setElectricity(value); clearError("electricity"); }}
               />
-              <Button
-                type="button"
-                variant="ghost"
-                className="mt-3 h-10 px-0 text-primary hover:bg-transparent"
-                onClick={() => setShowElectricityHelp((value) => !value)}
-                aria-expanded={showElectricityHelp}
-              >
+              <Button type="button" variant="ghost" className="mt-3 h-10 px-0 text-primary hover:bg-transparent" onClick={() => setShowElectricityHelp((v) => !v)} aria-expanded={showElectricityHelp}>
                 <CircleHelp /> I don’t know my daily use
               </Button>
               {showElectricityHelp && (
                 <p className="rounded-md border border-border bg-surface-soft p-3 text-sm leading-6 text-muted-foreground">
-                  Check a recent electricity bill and divide total kWh by billing days. If shared, divide again by household members.
+                  Check a recent electricity bill and divide total kWh by billing days. If shared, divide again by household members. You can also use the appliance check in the dashboard.
                 </p>
               )}
+              <FactorNote factorId={ELECTRICITY_FACTOR_ID} />
             </InputCard>
 
-            <InputCard icon={<Leaf />} title="Food habits" description="Choose the category closest to a typical day.">
-              <label htmlFor="food" className="mb-2 block text-sm font-medium">
-                Typical diet
-              </label>
-              <Select value={food} onValueChange={(value: FoodType) => setFood(value)}>
-                <SelectTrigger id="food" className="h-11">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="plantBased">Mostly plant-based</SelectItem>
-                  <SelectItem value="vegetarian">Vegetarian</SelectItem>
-                  <SelectItem value="mixed">Mixed diet</SelectItem>
-                  <SelectItem value="meatHeavy">Meat-heavy diet</SelectItem>
-                </SelectContent>
-              </Select>
+            <InputCard icon={<Leaf />} title="Food" description="Add what you eat on a typical day, in grams.">
+              <div className="grid gap-3">
+                {foods.map((food, i) => (
+                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_7.5rem_auto] items-start gap-2">
+                    <Select value={food.itemId} onValueChange={(v) => setFoods((f) => f.map((x, idx) => (idx === i ? { ...x, itemId: v } : x)))}>
+                      <SelectTrigger className="h-11" aria-label={`Food item ${i + 1}`}><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {FOOD_FACTORS.map((f) => <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    <div>
+                      <div className="relative">
+                        <Input aria-label={`Food item ${i + 1} quantity in grams`} type="number" min="0" inputMode="decimal" placeholder="0" value={food.grams}
+                          aria-invalid={Boolean(errors[`food-${i}`])}
+                          onChange={(e) => { const v = e.target.value; setFoods((f) => f.map((x, idx) => (idx === i ? { ...x, grams: v } : x))); clearError(`food-${i}`); }}
+                          className="h-11 pr-8" />
+                        <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">g</span>
+                      </div>
+                      {errors[`food-${i}`] && <p role="alert" className="mt-1 text-xs text-destructive">{errors[`food-${i}`]}</p>}
+                    </div>
+                    <Button type="button" variant="ghost" size="icon" className="h-11 w-11" aria-label={`Remove food item ${i + 1}`} onClick={() => setFoods((f) => f.filter((_, idx) => idx !== i))}><X /></Button>
+                  </div>
+                ))}
+                <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setFoods((f) => [...f, { itemId: "food-rice", grams: "" }])}>
+                  <Plus /> Add food item
+                </Button>
+              </div>
               <p className="mt-4 flex gap-2 text-xs leading-5 text-muted-foreground">
-                <Info className="mt-0.5 size-3.5 shrink-0" /> Food estimates vary by food type, quantity, production method and location.
+                <Info className="mt-0.5 size-3.5 shrink-0" /> Source-specific lifecycle estimates from Pathak et al. (2010), Table 5. Enter grams for all items, including milk and eggs, to avoid assumed conversions.
               </p>
             </InputCard>
 
-            <InputCard icon={<Recycle />} title="Daily waste" description="Estimate the waste you generate in a day.">
-              <NumberField
-                id="waste"
-                label="Waste generated"
-                unit="kg/day"
-                value={numberInputs.waste}
-                error={errors.waste}
-                placeholder="0"
-                onChange={(value) => updateNumber("waste", value)}
-              />
-              <label htmlFor="wasteType" className="mb-2 mt-4 block text-sm font-medium">
-                Waste type <span className="font-normal text-muted-foreground">(optional)</span>
-              </label>
-              <Select value={wasteType} onValueChange={(value: WasteType) => setWasteType(value)}>
-                <SelectTrigger id="wasteType" className="h-11">
-                  <SelectValue />
-                </SelectTrigger>
+            <InputCard icon={<Recycle />} title="Daily waste" description="Waste mass and how it is treated.">
+              <NumberField id="waste" label="Waste generated" unit="kg/day" value={waste} error={errors.waste} placeholder="0" onChange={(v) => { setWaste(v); clearError("waste"); }} />
+              <label htmlFor="wastePathway" className="mb-2 mt-4 block text-sm font-medium">Treatment pathway</label>
+              <Select value={wastePathway} onValueChange={(v: WastePathway) => setWastePathway(v)}>
+                <SelectTrigger id="wastePathway" className="h-11"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="recyclable">Mostly recyclable</SelectItem>
-                  <SelectItem value="mixed">Mixed waste</SelectItem>
-                  <SelectItem value="organic">Mostly organic</SelectItem>
+                  {WASTE_PATHWAYS.map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}
                 </SelectContent>
               </Select>
+              <p className="mt-4 flex gap-2 text-xs leading-5 text-muted-foreground"><Info className="mt-0.5 size-3.5 shrink-0" /> {WASTE_NOT_QUANTIFIED}</p>
             </InputCard>
 
             <div className="lg:col-span-2">
@@ -650,6 +637,8 @@ function NumberField({
   );
 }
 
+type BreakdownItem = { name: string; value: number; displayValue: string; key: Category; color: string; quantified: boolean; source: string };
+
 function ResultsDashboard({
   sectionRef,
   result,
@@ -658,28 +647,27 @@ function ResultsDashboard({
   history,
   clearHistory,
   historyWarning,
-  carReduction,
-  setCarReduction,
+  scenario,
+  setScenario,
   simulation,
   calculatedInputs,
   commitSimulation,
 }: {
   sectionRef: RefObject<HTMLElement | null>;
   result: CarbonResult;
-  breakdown: Array<{ name: string; value: number; displayValue: string; key: keyof typeof CATEGORY_LABELS; color: string }>;
-  biggest: { name: string; value: number; key: keyof typeof CATEGORY_LABELS } | null;
+  breakdown: BreakdownItem[];
+  biggest: BreakdownItem | null;
   history: HistoryEntry[];
   clearHistory: () => void;
   historyWarning: string | null;
-  carReduction: number;
-  setCarReduction: (value: number) => void;
-  simulation: ReturnType<typeof simulateCarReduction> | null;
+  scenario: Scenario;
+  setScenario: (s: Scenario) => void;
+  simulation: ReturnType<typeof simulateScenario> | null;
   calculatedInputs: LifestyleInputs;
-  commitSimulation: (value: number) => void;
+  commitSimulation: (s: Scenario) => void;
 }) {
-  const hasCarTravel = calculatedInputs.car > 0;
-  const weekly = result.total * 7;
-  const monthly = result.total * 30;
+  const [research, setResearch] = useState(false);
+  const lines = useMemo(() => calculationLines(calculatedInputs), [calculatedInputs]);
 
   return (
     <section ref={sectionRef} id="dashboard" className="scroll-mt-20 py-16 sm:py-20" aria-live="polite">
@@ -687,207 +675,187 @@ function ResultsDashboard({
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
           <SectionHeading
             eyebrow="Your dashboard"
-            title="Your estimated daily footprint"
-            description="A clear view of your estimated impact, based only on the information you entered."
+            title="Estimated daily footprint"
+            description="Estimated carbon footprint from your activity data and source-traceable emission factors."
           />
-          <Button variant="outline" className="w-full sm:w-fit" asChild>
-            <a href="#calculator">
-              <RotateCcw /> Update inputs
-            </a>
-          </Button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <Switch checked={research} onCheckedChange={setResearch} aria-label="Research mode" /> Research mode
+            </label>
+            <Button variant="outline" className="w-full sm:w-fit" asChild>
+              <a href="#calculator"><RotateCcw /> Update inputs</a>
+            </Button>
+          </div>
         </div>
 
         {historyWarning && (
-          <p role="status" className="mt-6 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
-            {historyWarning}
-          </p>
+          <p role="status" className="mt-6 rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">{historyWarning}</p>
         )}
 
-        <div className="mt-9 grid gap-5 lg:grid-cols-3">
-          <div className="rounded-lg bg-primary p-6 text-primary-foreground shadow-soft sm:p-8 lg:col-span-2">
-            <p className="text-sm font-medium text-primary-foreground/75">Daily footprint</p>
-            <p className="mt-3 text-5xl font-semibold leading-none sm:text-6xl">
-              {numberFormat.format(result.total)} <span className="text-lg font-medium">kg CO₂e</span>
-            </p>
-            <div className="mt-8 grid gap-4 border-t border-primary-foreground/20 pt-6 sm:grid-cols-2">
-              <Metric label="Weekly projection" value={formatKg(weekly)} inverse />
-              <Metric label="Monthly projection" value={formatKg(monthly)} inverse />
+        <div className="mt-9 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {breakdown.map((item) => (
+            <div key={item.key} className="rounded-lg border border-border bg-card p-5 shadow-sm">
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} /> {item.name}
+              </p>
+              <p className="mt-3 text-2xl font-semibold">{item.displayValue}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{item.source}</p>
             </div>
+          ))}
+        </div>
+
+        <div className="mt-5 grid gap-5 lg:grid-cols-3">
+          <div className="rounded-lg bg-primary p-6 text-primary-foreground shadow-soft sm:p-8 lg:col-span-2">
+            <p className="text-sm font-medium text-primary-foreground/75">Combined indicative estimate (CO₂ + CO₂e)</p>
+            <p className="mt-3 text-5xl font-semibold leading-none sm:text-6xl">
+              {numberFormat.format(result.total)} <span className="text-lg font-medium">kg/day</span>
+            </p>
+            <div className="mt-6 grid gap-4 border-t border-primary-foreground/20 pt-6 sm:grid-cols-2">
+              <Metric label="Weekly projection (× 7)" value={formatKg(result.total * 7)} inverse />
+              <Metric label="Monthly projection (× 30)" value={formatKg(result.total * 30)} inverse />
+            </div>
+            <p className="mt-6 text-xs leading-5 text-primary-foreground/75">
+              Category totals are reported separately because their source boundaries and gas metrics differ. This sum is indicative only{result.waste === null ? "; waste is not included" : ""}.
+            </p>
           </div>
 
           <div className="rounded-lg border border-border bg-card p-6 shadow-sm">
-            <p className="text-sm text-muted-foreground">Largest contributor</p>
+            <p className="text-sm text-muted-foreground">Largest quantified category</p>
             <div className="mt-4 flex items-center gap-3">
-              <span className="grid size-11 place-items-center rounded-md bg-secondary text-primary">
-                <BarChart3 />
-              </span>
-              <p className="text-2xl font-semibold">{biggest?.name}</p>
+              <span className="grid size-11 place-items-center rounded-md bg-secondary text-primary"><BarChart3 /></span>
+              <p className="text-2xl font-semibold">{biggest?.name ?? "—"}</p>
             </div>
             <p className="mt-5 text-sm leading-6 text-muted-foreground">
-              {biggest?.name} contributes the largest share of this estimate. Focus here first for the clearest reduction path.
+              {biggest ? `${biggest.displayValue} of your estimate comes from ${biggest.name.toLowerCase()}.` : "No quantified category yet."}
             </p>
           </div>
         </div>
 
         <div className="mt-5 grid gap-5 lg:grid-cols-[1.45fr_.55fr]">
-          <CarbonChart breakdown={breakdown} />
-          <CoachPanel biggest={biggest} />
+          <CarbonChart breakdown={breakdown.filter((b) => b.quantified)} />
+          <CoachPanel advice={coachAdvice(calculatedInputs, result, biggest?.key ?? null)} biggest={biggest} />
         </div>
 
-        <WhatIfPanel
-          hasCarTravel={hasCarTravel}
-          carReduction={carReduction}
-          setCarReduction={setCarReduction}
-          simulation={simulation}
-          commitSimulation={commitSimulation}
-        />
+        {research && (
+          <section className="mt-5 rounded-lg border border-border bg-card p-6 shadow-sm" aria-label="Calculation verification">
+            <p className="text-xs font-semibold uppercase text-primary">Research mode</p>
+            <h3 className="mt-2 text-xl font-semibold">Calculation verification</h3>
+            <p className="mt-2 text-sm text-muted-foreground">Each row shows the input, activity data, factor, formula, result and source. Factor details, boundaries and pages are in the Methodology factor registry.</p>
+            <div className="mt-4"><VerificationTable lines={lines} /></div>
+          </section>
+        )}
+
+        <WhatIfPanel inputs={calculatedInputs} scenario={scenario} setScenario={setScenario} simulation={simulation} commitSimulation={commitSimulation} />
 
         <EnergyCheck />
 
         <HistoryList history={history} clearHistory={clearHistory} />
-        <p className="mt-6 text-center text-xs leading-5 text-muted-foreground">
-          Estimated using selected emission factors. Actual emissions vary by location, vehicle, electricity source, food choices and methodology.
-        </p>
+        <p className="mx-auto mt-6 max-w-3xl text-center text-xs leading-5 text-muted-foreground">{SCIENTIFIC_DISCLAIMER} {FACTOR_VARIATION}</p>
       </div>
     </section>
   );
 }
 
-function CarbonChart({
-  breakdown,
-}: {
-  breakdown: Array<{ name: string; value: number; displayValue: string; key: keyof typeof CATEGORY_LABELS; color: string }>;
-}) {
+function CarbonChart({ breakdown }: { breakdown: BreakdownItem[] }) {
   const isMobile = useIsMobile();
-  const chartHeight = isMobile ? 330 : 300;
+  const chartHeight = isMobile ? 300 : 260;
 
   return (
     <section className="rounded-lg border border-border bg-card p-5 shadow-sm sm:p-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h3 className="text-lg font-semibold">Carbon breakdown</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Estimated kg CO₂e per day by category</p>
-        </div>
-        <p className="text-xs text-muted-foreground">Higher bar = larger contribution</p>
+      <div>
+        <h3 className="text-lg font-semibold">Category breakdown</h3>
+        <p className="mt-1 text-sm text-muted-foreground">Estimated kg per day. Transport and electricity are kgCO₂; food is kgCO₂e.</p>
       </div>
-      <div className="mt-6 w-full" style={{ height: chartHeight }} aria-label="Bar chart of estimated daily emissions by category">
+      <div className="mt-6 w-full" style={{ height: chartHeight }} role="img" aria-label={`Bar chart: ${breakdown.map((b) => `${b.name} ${b.displayValue}`).join(", ")}`}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={breakdown} layout="vertical" margin={{ top: 8, right: isMobile ? 12 : 42, bottom: 8, left: 4 }}>
             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
-            <XAxis
-              type="number"
-              tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-              axisLine={false}
-              tickLine={false}
-              tickFormatter={(value) => compactNumberFormat.format(Number(value))}
-            />
-            <YAxis
-              dataKey="name"
-              type="category"
-              width={isMobile ? 98 : 118}
-              tick={{ fill: "var(--foreground)", fontSize: 12 }}
-              axisLine={false}
-              tickLine={false}
-            />
+            <XAxis type="number" tick={{ fill: "var(--muted-foreground)", fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(v) => compactNumberFormat.format(Number(v))} />
+            <YAxis dataKey="name" type="category" width={isMobile ? 98 : 118} tick={{ fill: "var(--foreground)", fontSize: 12 }} axisLine={false} tickLine={false} />
             <Tooltip
-              formatter={(value) => [`${numberFormat.format(Number(value))} kg CO₂e`, "Estimate"]}
+              formatter={(_v, _n, item) => [(item.payload as BreakdownItem).displayValue, "Estimate"]}
               cursor={{ fill: "var(--muted)" }}
               contentStyle={{ border: "1px solid var(--border)", borderRadius: 8, boxShadow: "var(--shadow-soft)" }}
             />
             <Bar dataKey="value" radius={[0, 5, 5, 0]} animationDuration={450}>
-              {breakdown.map((entry) => (
-                <Cell key={entry.key} fill={entry.color} />
-              ))}
+              {breakdown.map((entry) => <Cell key={entry.key} fill={entry.color} />)}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
-      </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        {breakdown.map((item) => (
-          <div key={item.key} className="flex items-center justify-between gap-3 rounded-md bg-background px-3 py-2 text-sm">
-            <span className="flex items-center gap-2 text-muted-foreground">
-              <span className="size-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-              {item.name}
-            </span>
-            <span className="font-medium">{item.displayValue}</span>
-          </div>
-        ))}
       </div>
     </section>
   );
 }
 
-function CoachPanel({ biggest }: { biggest: { name: string; value: number; key: keyof typeof CATEGORY_LABELS } | null }) {
-  const recommendations = biggest ? RECOMMENDATIONS[biggest.key] : [];
-
+function CoachPanel({ advice, biggest }: { advice: string[]; biggest: BreakdownItem | null }) {
   return (
     <section className="rounded-lg border border-border bg-card p-6 shadow-sm">
-      <span className="grid size-10 place-items-center rounded-md bg-accent text-accent-foreground">
-        <Lightbulb />
-      </span>
-      <p className="mt-5 text-xs font-semibold uppercase text-primary">Coach priorities</p>
+      <span className="grid size-10 place-items-center rounded-md bg-accent text-accent-foreground"><Lightbulb /></span>
+      <p className="mt-5 text-xs font-semibold uppercase text-primary">Sustainability coach</p>
       <h3 className="mt-2 text-xl font-semibold">Start with {biggest?.name ?? "your largest category"}.</h3>
       <ul className="mt-5 space-y-4">
-        {recommendations.map((item) => (
+        {advice.map((item) => (
           <li key={item} className="flex gap-3 text-sm leading-6 text-muted-foreground">
-            <Check className="mt-1 size-4 shrink-0 text-primary" />
-            {item}
+            <Check className="mt-1 size-4 shrink-0 text-primary" /> {item}
           </li>
         ))}
       </ul>
-      <p className="mt-6 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">
-        These suggestions are selected from the category with the highest estimate, not from external claims.
-      </p>
+      <p className="mt-6 border-t border-border pt-4 text-xs leading-5 text-muted-foreground">Rules-based suggestions generated only from your calculated categories and inputs.</p>
     </section>
   );
 }
 
 function WhatIfPanel({
-  hasCarTravel,
-  carReduction,
-  setCarReduction,
+  inputs,
+  scenario,
+  setScenario,
   simulation,
   commitSimulation,
 }: {
-  commitSimulation: (value: number) => void;
-  hasCarTravel: boolean;
-  carReduction: number;
-  setCarReduction: (value: number) => void;
-  simulation: ReturnType<typeof simulateCarReduction> | null;
+  inputs: LifestyleInputs;
+  scenario: Scenario;
+  setScenario: (s: Scenario) => void;
+  simulation: ReturnType<typeof simulateScenario> | null;
+  commitSimulation: (s: Scenario) => void;
 }) {
+  const maxKm = Math.ceil(quantifiedTripKm(inputs));
+  const maxKwh = Math.ceil(inputs.electricity);
+  const reduction = simulation?.reduction ?? 0;
   return (
     <section className="mt-5 rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8">
       <div className="grid gap-8 lg:grid-cols-[1fr_1.1fr]">
         <div>
           <p className="text-xs font-semibold uppercase text-primary">What-if simulator</p>
-          <h3 className="mt-3 text-2xl font-semibold leading-tight">Reduce car travel and compare the result.</h3>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            The slider changes only the car distance from your last calculation and keeps every other input unchanged.
-          </p>
-          <div className="mt-7">
-            <div className="mb-4 flex justify-between gap-4 text-sm font-medium">
-              <span>Reduce car travel</span>
-              <span>{carReduction}%</span>
+          <h3 className="mt-3 text-2xl font-semibold leading-tight">Change one habit and compare.</h3>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">Uses the same factor registry and engine as your result. Km are removed from your highest-factor vehicle first.</p>
+          <div className="mt-7 space-y-7">
+            <div>
+              <div className="mb-4 flex justify-between gap-4 text-sm font-medium"><span>Travel less</span><span>{scenario.travelKmLess} km/day</span></div>
+              <Slider min={0} max={Math.max(maxKm, 1)} step={1} value={[scenario.travelKmLess]} disabled={maxKm === 0}
+                onValueChange={(v) => setScenario({ ...scenario, travelKmLess: v[0] ?? 0 })}
+                onValueCommit={(v) => commitSimulation({ ...scenario, travelKmLess: v[0] ?? 0 })} aria-label="Kilometres of travel less per day" />
+              {maxKm === 0 && <p className="mt-3 text-xs text-muted-foreground">No quantified travel was entered.</p>}
             </div>
-            <Slider
-              min={0}
-              max={100}
-              step={5}
-              value={[carReduction]}
-              onValueChange={(value) => setCarReduction(value[0] ?? 0)}
-              onValueCommit={(value) => commitSimulation(value[0] ?? 0)}
-              aria-label="Car travel reduction percentage"
-              disabled={!hasCarTravel}
-            />
-            {!hasCarTravel && (
-              <p className="mt-3 text-xs leading-5 text-muted-foreground">No car travel was entered, so this scenario has no visible reduction.</p>
-            )}
+            <div>
+              <div className="mb-4 flex justify-between gap-4 text-sm font-medium"><span>Use less electricity</span><span>{scenario.kwhLess} kWh/day</span></div>
+              <Slider min={0} max={Math.max(maxKwh, 1)} step={0.5} value={[scenario.kwhLess]} disabled={maxKwh === 0}
+                onValueChange={(v) => setScenario({ ...scenario, kwhLess: v[0] ?? 0 })}
+                onValueCommit={(v) => commitSimulation({ ...scenario, kwhLess: v[0] ?? 0 })} aria-label="kWh less electricity per day" />
+              {maxKwh === 0 && <p className="mt-3 text-xs text-muted-foreground">No electricity use was entered.</p>}
+            </div>
           </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <MetricBox label="Current" value={formatKg(simulation?.current ?? 0)} />
-          <MetricBox label="After change" value={formatKg(simulation?.after ?? 0)} />
-          <MetricBox label="Potential reduction" value={`${formatKg(simulation?.reduction ?? 0)}/day`} highlight />
+        <div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <MetricBox label="Baseline estimate" value={formatKg(simulation?.current ?? 0)} />
+            <MetricBox label="Scenario estimate" value={formatKg(simulation?.after ?? 0)} />
+            <MetricBox label="Estimated potential change" value={`−${formatKg(reduction)}/day`} highlight />
+          </div>
+          <p className="mt-4 text-sm leading-6 text-muted-foreground">
+            {reduction > 0
+              ? `This scenario corresponds to an estimated potential reduction of ${numberFormat.format(reduction)} kg CO₂ per day under the selected assumptions.`
+              : "Move a slider to calculate a scenario."}
+          </p>
         </div>
       </div>
     </section>
@@ -913,64 +881,80 @@ function ProgressSection() {
   );
 }
 
-type ApplianceRow = { name: string; watts: string; hours: string };
+type ApplianceRow = { name: string; watts: string; hours: string; days: string };
 
 function EnergyCheck() {
-  const [rows, setRows] = useState<ApplianceRow[]>([
-    { name: "", watts: "", hours: "" },
-    { name: "", watts: "", hours: "" },
-    { name: "", watts: "", hours: "" },
-  ]);
-  const [result, setResultState] = useState<{ kwh: number; top: string; topKwh: number } | null>(null);
+  const blank = (): ApplianceRow => ({ name: "", watts: "", hours: "", days: "30" });
+  const [rows, setRows] = useState<ApplianceRow[]>([blank(), blank(), blank()]);
+  const [results, setResults] = useState<Array<{ name: string; days: number; est: ReturnType<typeof applianceEstimate> }> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const update = (i: number, key: keyof ApplianceRow, value: string) =>
     setRows((r) => r.map((row, idx) => (idx === i ? { ...row, [key]: value } : row)));
 
   const analyse = () => {
-    const items = rows
-      .map((r, i) => ({ name: r.name.trim() || `Appliance ${i + 1}`, kwh: (parseNumberInput(r.watts) * parseNumberInput(r.hours)) / 1000 }))
-      .filter((x) => Number.isFinite(x.kwh) && x.kwh > 0);
-    if (rows.some((r) => parseNumberInput(r.watts) < 0 || parseNumberInput(r.hours) < 0 || parseNumberInput(r.hours) > 24)) {
-      setError("Use watts of 0 or more and hours between 0 and 24.");
+    if (rows.some((r) => parseNumberInput(r.watts) < 0 || parseNumberInput(r.hours) < 0 || parseNumberInput(r.hours) > 24 || parseNumberInput(r.days) < 0)) {
+      setError("Use watts and days of 0 or more, and hours between 0 and 24.");
       return;
     }
+    const items = rows
+      .map((r, i) => ({ name: r.name.trim() || `Appliance ${i + 1}`, days: parseNumberInput(r.days), est: applianceEstimate(parseNumberInput(r.watts), parseNumberInput(r.hours), parseNumberInput(r.days)) }))
+      .filter((x) => Number.isFinite(x.est.dailyKwh) && x.est.dailyKwh > 0);
     if (!items.length) {
       setError("Enter the power (watts) and daily hours for at least one appliance.");
       return;
     }
     setError(null);
-    const top = items.reduce((a, b) => (b.kwh > a.kwh ? b : a));
-    const kwh = items.reduce((t, x) => t + x.kwh, 0);
-    setResultState({ kwh, top: top.name, topKwh: top.kwh });
-    updateProgress((s) => recordEnergyAnalysis(s, kwh, top.name));
+    setResults(items);
+    const top = items.reduce((a, b) => (b.est.dailyKwh > a.est.dailyKwh ? b : a));
+    updateProgress((s) => recordEnergyAnalysis(s, items.reduce((t, x) => t + x.est.dailyKwh, 0), top.name));
   };
 
+  const f = getFactor(ELECTRICITY_FACTOR_ID);
   return (
     <section className="mt-5 rounded-lg border border-border bg-card p-6 shadow-sm sm:p-8" aria-label="Appliance energy check">
       <p className="flex items-center gap-1.5 text-xs font-semibold uppercase text-primary"><Zap className="size-3.5" /> Appliance energy check</p>
-      <h3 className="mt-3 text-2xl font-semibold leading-tight">Find your highest-consuming appliance.</h3>
+      <h3 className="mt-3 text-2xl font-semibold leading-tight">Estimate each appliance's electricity and CO₂.</h3>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        Enter the rated power from the appliance label and how many hours you use it per day. Energy = watts × hours ÷ 1000.
+        Energy (kWh) = Power (W) × Hours ÷ 1000. Appliance CO₂ = kWh × {f.factor} {f.unit} (CEA FY2025–26).
       </p>
       <div className="mt-6 grid gap-3">
+        <div className="hidden grid-cols-[1fr_7rem_7rem_7rem] gap-2 text-xs text-muted-foreground sm:grid">
+          <span>Appliance</span><span>Power (W)</span><span>Hours/day</span><span>Days</span>
+        </div>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-[1fr_5.5rem_5rem] gap-2 sm:grid-cols-[1fr_8rem_8rem]">
-            <Input aria-label={`Appliance ${i + 1} name`} placeholder={`Appliance ${i + 1}`} value={r.name} onChange={(e) => update(i, "name", e.target.value)} />
+          <div key={i} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_7rem_7rem_7rem]">
+            <Input className="col-span-2 sm:col-span-1" aria-label={`Appliance ${i + 1} name`} placeholder={`Appliance ${i + 1}`} value={r.name} onChange={(e) => update(i, "name", e.target.value)} />
             <Input aria-label={`Appliance ${i + 1} watts`} placeholder="Watts" inputMode="decimal" type="number" min={0} value={r.watts} onChange={(e) => update(i, "watts", e.target.value)} />
             <Input aria-label={`Appliance ${i + 1} hours per day`} placeholder="Hours" inputMode="decimal" type="number" min={0} max={24} value={r.hours} onChange={(e) => update(i, "hours", e.target.value)} />
+            <Input aria-label={`Appliance ${i + 1} number of days`} placeholder="Days" inputMode="numeric" type="number" min={0} value={r.days} onChange={(e) => update(i, "days", e.target.value)} />
           </div>
         ))}
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
-      <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center">
-        <Button onClick={analyse} className="w-full sm:w-fit"><Zap /> Analyse energy use</Button>
-        {result && (
-          <p role="status" className="text-sm animate-in fade-in duration-500">
-            Total {numberFormat.format(result.kwh)} kWh/day · Highest: <span className="font-semibold">{result.top}</span> ({numberFormat.format(result.topKwh)} kWh/day)
-          </p>
-        )}
-      </div>
+      <Button onClick={analyse} className="mt-5 w-full sm:w-fit"><Zap /> Estimate appliance use</Button>
+      {results && (
+        <div role="status" className="mt-5 overflow-x-auto rounded-md border border-border animate-in fade-in duration-500">
+          <table className="w-full min-w-[600px] text-left text-sm">
+            <thead className="bg-muted text-xs text-muted-foreground">
+              <tr>{["Appliance", "Daily kWh", "Daily kgCO₂", "Monthly kWh (30 d)", "Monthly kgCO₂", "Selected days"].map((h) => <th key={h} className="px-3 py-2 font-medium">{h}</th>)}</tr>
+            </thead>
+            <tbody>
+              {results.map((x) => (
+                <tr key={x.name} className="border-t border-border">
+                  <td className="px-3 py-2 font-medium">{x.name}</td>
+                  <td className="px-3 py-2">{numberFormat.format(x.est.dailyKwh)}</td>
+                  <td className="px-3 py-2">{numberFormat.format(x.est.dailyCo2)}</td>
+                  <td className="px-3 py-2">{numberFormat.format(x.est.monthlyKwh)}</td>
+                  <td className="px-3 py-2">{numberFormat.format(x.est.monthlyCo2)}</td>
+                  <td className="px-3 py-2">{x.days} d: {numberFormat.format(x.est.periodKwh)} kWh · {numberFormat.format(x.est.periodCo2)} kgCO₂</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="px-3 py-2 text-xs text-muted-foreground">Estimates based on rated power; actual use varies.</p>
+        </div>
+      )}
     </section>
   );
 }
@@ -1073,13 +1057,13 @@ function HistoryList({ history, clearHistory }: { history: HistoryEntry[]; clear
               <div className="min-w-0">
                 <p className="text-sm font-medium">{dateLabel(entry.date)}</p>
                 <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <HistoryPill label="Transport" value={entry.transport} />
-                  <HistoryPill label="Electricity" value={entry.electricity} />
-                  <HistoryPill label="Food" value={entry.food} />
+                  <HistoryPill label="Transport (kgCO₂)" value={entry.transport} />
+                  <HistoryPill label="Electricity (kgCO₂)" value={entry.electricity} />
+                  <HistoryPill label="Food (kgCO₂e)" value={entry.food} />
                   <HistoryPill label="Waste" value={entry.waste} />
                 </div>
               </div>
-              <p className="mt-4 shrink-0 text-lg font-semibold sm:mt-0">{formatKg(entry.total)}</p>
+              <p className="mt-4 shrink-0 text-lg font-semibold sm:mt-0">{formatKg(entry.total)} <span className="text-xs font-normal text-muted-foreground">indicative</span></p>
             </article>
           ))}
         </div>
@@ -1088,10 +1072,10 @@ function HistoryList({ history, clearHistory }: { history: HistoryEntry[]; clear
   );
 }
 
-function HistoryPill({ label, value }: { label: string; value: number }) {
+function HistoryPill({ label, value }: { label: string; value: number | null | undefined }) {
   return (
     <span className="rounded-full bg-surface-soft px-2.5 py-1">
-      {label} {numberFormat.format(value)}
+      {label} {typeof value === "number" ? numberFormat.format(value) : "not quantified"}
     </span>
   );
 }
@@ -1122,55 +1106,6 @@ function HowItWorks() {
   );
 }
 
-function Methodology() {
-  return (
-    <section id="methodology" className="scroll-mt-20 py-16 sm:py-20">
-      <div className="mx-auto grid max-w-7xl gap-10 px-5 sm:px-8 lg:grid-cols-[.75fr_1.25fr] lg:px-10">
-        <SectionHeading
-          eyebrow="Transparent by default"
-          title="How we calculate"
-          description="Carbon emissions are estimated by multiplying activity data by a selected emission factor, then adding category totals."
-        />
-        <div>
-          <div className="rounded-lg border border-border bg-card p-6 shadow-sm">
-            <p className="text-sm text-muted-foreground">Formula</p>
-            <p className="mt-3 text-xl font-semibold leading-snug sm:text-2xl">Estimated CO₂e = Activity × Emission Factor</p>
-            <p className="mt-4 text-sm leading-6 text-muted-foreground">
-              For example, distance travelled is multiplied by a transport factor. Category estimates are added to produce the daily total.
-            </p>
-          </div>
-          <div className="mt-5 rounded-lg border border-border bg-card p-6 shadow-sm">
-            <h3 className="font-semibold">Current factor set</h3>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">These values are kept visible so judges can inspect and replace them if a verified local source is provided.</p>
-            <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
-              <Factor label="Car" value={`${EMISSION_FACTORS.transport.car} kg/km`} />
-              <Factor label="Two-wheeler" value={`${EMISSION_FACTORS.transport.twoWheeler} kg/km`} />
-              <Factor label="Bus" value={`${EMISSION_FACTORS.transport.bus} kg/km`} />
-              <Factor label="Electricity" value={`${EMISSION_FACTORS.electricity} kg/kWh`} />
-              <Factor label="Food" value="1.70–5.00 kg/day" />
-              <Factor label="Waste" value="0.12–0.45 kg/kg" />
-            </div>
-          </div>
-          <div className="mt-5 border-l-2 border-primary pl-5">
-            <h3 className="font-semibold">Important limitation</h3>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">
-              Verified sources have not yet been attached. Results are approximate estimates, not precise measurements; factors vary by location, methodology, vehicle type, electricity source and daily choices.
-            </p>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Factor({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-4 rounded-md bg-muted px-3 py-2">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{value}</span>
-    </div>
-  );
-}
 
 function Footer() {
   return (
