@@ -286,9 +286,9 @@ function EcoTrack() {
               </a>
             </Button>
             <Button variant="ghost" size="lg" className="h-12" asChild>
-              <a href="#methodology">
+              <Link to="/methodology">
                 View methodology <ChevronRight />
-              </a>
+              </Link>
             </Button>
           </div>
           <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-3">
@@ -468,6 +468,18 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
               {link.label}
             </a>
           ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label="More options">
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link to="/methodology">Methodology &amp; Sources</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button asChild>
             <a href="#calculator">Start calculation</a>
           </Button>
@@ -1131,9 +1143,9 @@ function Footer() {
           <a className="hover:text-background" href="#how-it-works">
             How it works
           </a>
-          <a className="hover:text-background" href="#methodology">
+          <Link className="hover:text-background" to="/methodology">
             Methodology
-          </a>
+          </Link>
         </nav>
       </div>
     </footer>
