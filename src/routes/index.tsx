@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import {
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   Leaf,
   Lightbulb,
   Menu,
+  MoreVertical,
   Plus,
   Recycle,
   RotateCcw,
@@ -77,7 +78,13 @@ import {
   type WastePathway,
 } from "@/lib/carbon-calculator";
 import { Switch } from "@/components/ui/switch";
-import { FACTOR_VARIATION, FactorDetails, Methodology, SCIENTIFIC_DISCLAIMER, VerificationTable } from "@/components/eco/methodology";
+import { FACTOR_VARIATION, FactorDetails, SCIENTIFIC_DISCLAIMER, VerificationTable } from "@/components/eco/methodology";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -435,7 +442,6 @@ function EcoTrack() {
       {!result && <EmptyDashboard history={history} clearHistory={clearHistory} historyWarning={historyWarning} />}
       <ProgressSection />
       <HowItWorks />
-      <Methodology />
       <Footer />
     </main>
   );
@@ -445,7 +451,6 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
   const links = [
     { label: "Calculator", href: "#calculator" },
     { label: "Dashboard", href: "#dashboard" },
-    { label: "Methodology", href: "#methodology" },
   ];
 
   return (
