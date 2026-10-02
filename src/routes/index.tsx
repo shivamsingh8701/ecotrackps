@@ -508,6 +508,13 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
                 {link.label}
               </a>
             ))}
+            <Link
+              to="/methodology"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted"
+            >
+              Methodology &amp; Sources
+            </Link>
             <Button className="mt-3 h-11" asChild>
               <a href="#calculator" onClick={() => setMobileOpen(false)}>
                 Start calculation
