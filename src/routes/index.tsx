@@ -1155,7 +1155,7 @@ function FactorNote({ factorId }: { factorId: string }) {
   );
 }
 
-function TripRow({ index, trip, error, onChange, onRemove }: { index: number; trip: TripDraft; error?: string; onChange: (t: TripDraft) => void; onRemove?: () => void }) {
+function TripRow({ index, trip, error, onChange, onRemove }: { index: number; trip: TripDraft; error?: string | undefined; onChange: (t: TripDraft) => void; onRemove?: (() => void) | undefined }) {
   const vehicles = vehiclesForMode(trip.mode);
   const km = parseNumberInput(trip.km);
   const f = trip.vehicleId && trip.mode !== "other" ? getFactor(trip.vehicleId) : null;
@@ -1167,7 +1167,7 @@ function TripRow({ index, trip, error, onChange, onRemove }: { index: number; tr
           <SelectContent>{TRANSPORT_MODES.map((m) => <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>)}</SelectContent>
         </Select>
         {vehicles.length > 0 ? (
-          <Select value={trip.vehicleId ?? undefined} onValueChange={(v) => onChange({ ...trip, vehicleId: v })}>
+          <Select value={trip.vehicleId ?? ""} onValueChange={(v) => onChange({ ...trip, vehicleId: v })}>
             <SelectTrigger className="h-11" aria-label={`Vehicle ${index + 1} category and fuel`}><SelectValue /></SelectTrigger>
             <SelectContent>{vehicles.map((v) => <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>)}</SelectContent>
           </Select>
