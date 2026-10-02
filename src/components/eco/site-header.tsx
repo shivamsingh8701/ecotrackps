@@ -1,14 +1,19 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Leaf, Menu, X } from "lucide-react";
+import { Leaf, Menu, MoreVertical, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const LINKS = [
   { label: "Calculator", to: "/", hash: "calculator" },
   { label: "Dashboard", to: "/", hash: "dashboard" },
   { label: "Challenges", to: "/challenges", hash: undefined },
-  { label: "Methodology", to: "/", hash: "methodology" },
 ] as const;
 
 export function SiteHeader() {
@@ -36,6 +41,18 @@ export function SiteHeader() {
               {l.label}
             </Link>
           ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label="More options">
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link to="/methodology">Methodology &amp; Sources</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button asChild>
             <Link to="/" hash="calculator">Start calculation</Link>
           </Button>
@@ -59,6 +76,9 @@ export function SiteHeader() {
                 {l.label}
               </Link>
             ))}
+            <Link to="/methodology" onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              Methodology &amp; Sources
+            </Link>
             <Button className="mt-3 h-11" asChild>
               <Link to="/" hash="calculator" onClick={() => setOpen(false)}>
                 Start calculation

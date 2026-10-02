@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import {
   ArrowRight,
@@ -15,6 +15,7 @@ import {
   Leaf,
   Lightbulb,
   Menu,
+  MoreVertical,
   Plus,
   Recycle,
   RotateCcw,
@@ -77,7 +78,13 @@ import {
   type WastePathway,
 } from "@/lib/carbon-calculator";
 import { Switch } from "@/components/ui/switch";
-import { FACTOR_VARIATION, FactorDetails, Methodology, SCIENTIFIC_DISCLAIMER, VerificationTable } from "@/components/eco/methodology";
+import { FACTOR_VARIATION, FactorDetails, SCIENTIFIC_DISCLAIMER, VerificationTable } from "@/components/eco/methodology";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
@@ -279,9 +286,9 @@ function EcoTrack() {
               </a>
             </Button>
             <Button variant="ghost" size="lg" className="h-12" asChild>
-              <a href="#methodology">
+              <Link to="/methodology">
                 View methodology <ChevronRight />
-              </a>
+              </Link>
             </Button>
           </div>
           <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-3">
@@ -435,7 +442,6 @@ function EcoTrack() {
       {!result && <EmptyDashboard history={history} clearHistory={clearHistory} historyWarning={historyWarning} />}
       <ProgressSection />
       <HowItWorks />
-      <Methodology />
       <Footer />
     </main>
   );
@@ -445,7 +451,6 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
   const links = [
     { label: "Calculator", href: "#calculator" },
     { label: "Dashboard", href: "#dashboard" },
-    { label: "Methodology", href: "#methodology" },
   ];
 
   return (
@@ -463,6 +468,18 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
               {link.label}
             </a>
           ))}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="min-h-11 min-w-11" aria-label="More options">
+                <MoreVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link to="/methodology">Methodology &amp; Sources</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button asChild>
             <a href="#calculator">Start calculation</a>
           </Button>
@@ -491,6 +508,13 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
                 {link.label}
               </a>
             ))}
+            <Link
+              to="/methodology"
+              onClick={() => setMobileOpen(false)}
+              className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted"
+            >
+              Methodology &amp; Sources
+            </Link>
             <Button className="mt-3 h-11" asChild>
               <a href="#calculator" onClick={() => setMobileOpen(false)}>
                 Start calculation
@@ -1126,9 +1150,9 @@ function Footer() {
           <a className="hover:text-background" href="#how-it-works">
             How it works
           </a>
-          <a className="hover:text-background" href="#methodology">
+          <Link className="hover:text-background" to="/methodology">
             Methodology
-          </a>
+          </Link>
         </nav>
       </div>
     </footer>
