@@ -14,7 +14,60 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      travel_records: {
+        Row: {
+          carbon_kg: number | null
+          client_trip_id: string
+          created_at: string
+          date: string
+          distance_km: number
+          duration_seconds: number | null
+          end_lat: number | null
+          end_lng: number | null
+          factor_id: string | null
+          id: string
+          source: string
+          start_lat: number | null
+          start_lng: number | null
+          transport_mode: string
+          user_id: string
+        }
+        Insert: {
+          carbon_kg?: number | null
+          client_trip_id: string
+          created_at?: string
+          date?: string
+          distance_km: number
+          duration_seconds?: number | null
+          end_lat?: number | null
+          end_lng?: number | null
+          factor_id?: string | null
+          id?: string
+          source: string
+          start_lat?: number | null
+          start_lng?: number | null
+          transport_mode: string
+          user_id?: string
+        }
+        Update: {
+          carbon_kg?: number | null
+          client_trip_id?: string
+          created_at?: string
+          date?: string
+          distance_km?: number
+          duration_seconds?: number | null
+          end_lat?: number | null
+          end_lng?: number | null
+          factor_id?: string | null
+          id?: string
+          source?: string
+          start_lat?: number | null
+          start_lng?: number | null
+          transport_mode?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
