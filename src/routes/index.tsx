@@ -316,6 +316,12 @@ function EcoTrack() {
 
           <form onSubmit={handleCalculate} noValidate className="mt-9 grid gap-5 lg:grid-cols-2">
             <InputCard icon={<Car />} title="Transportation" description="Add each vehicle you use on a typical day.">
+              <div className="mb-4 grid grid-cols-2 gap-2" role="group" aria-label="Transport input method">
+                <Button type="button" variant="secondary" className="h-11" aria-pressed="true">Enter Manually</Button>
+                <Button type="button" variant="outline" className="h-11" asChild>
+                  <Link to="/track">Track with GPS</Link>
+                </Button>
+              </div>
               <div className="grid gap-4">
                 {trips.map((trip, i) => (
                   <TripRow

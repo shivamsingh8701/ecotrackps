@@ -488,3 +488,35 @@ export function coachAdvice(input: LifestyleInputs, result: CarbonResult, top: C
   if (result.waste === null && input.waste > 0) out.push(WASTE_NOT_QUANTIFIED);
   return out;
 }
+
+/* ------------------------------------------------------------------ */
+/* GPS travel modes — mapped onto the same FACTOR_REGISTRY             */
+/* ------------------------------------------------------------------ */
+
+export type GpsTravelMode = "walking" | "bicycle" | "motorcycle" | "car" | "bus" | "auto" | "metro";
+
+/**
+ * Single editable mapping from a GPS trip mode to a registry factor.
+ * - walking / bicycle: no fuel combustion → 0 tailpipe CO₂ (factorId null, zero = true).
+ * - auto / metro: no verified factor in the registry yet → not quantified (factorId null).
+ * - motorcycle / car use a representative registry entry; change it here when needed.
+ */
+export const GPS_TRAVEL_MODES: { id: GpsTravelMode; label: string; factorId: string | null; zero?: boolean }[] = [
+  { id: "walking", label: "Walking", factorId: null, zero: true },
+  { id: "bicycle", label: "Bicycle", factorId: null, zero: true },
+  { id: "motorcycle", label: "Motorcycle", factorId: "tw-moto-125" },
+  { id: "car", label: "Car", factorId: "car-hatch-1400-petrol" },
+  { id: "bus", label: "Bus", factorId: BUS_FACTOR_ID },
+  { id: "auto", label: "Auto", factorId: null },
+  { id: "metro", label: "Metro", factorId: null },
+];
+
+/** CO₂ = distance_km × emission_factor, using the registry. Returns null when not quantified. */
+export function travelCarbon(mode: GpsTravelMode, km: number): { kg: number | null; factor: EmissionFactor | null } {
+  const m = GPS_TRAVEL_MODES.find((x) => x.id === mode);
+  if (!m || !(km >= 0)) return { kg: null, factor: null };
+  if (m.zero) return { kg: 0, factor: null };
+  if (!m.factorId) return { kg: null, factor: null };
+  const f = getFactor(m.factorId);
+  return { kg: km * f.factor, factor: f };
+}
