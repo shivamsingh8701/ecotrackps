@@ -41,7 +41,6 @@ export const emptyProgress = (): ProgressState => ({
   pendingUnlocks: [],
 });
 
-/* ---------- dates ---------- */
 export const dayKey = (d: Date | string = new Date()) => {
   const date = typeof d === "string" ? new Date(d) : d;
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -53,18 +52,11 @@ const dayToDate = (key: string) => {
   return new Date(y, m - 1, d);
 };
 const diffDays = (a: string, b: string) => Math.round((dayToDate(b).getTime() - dayToDate(a).getTime()) / 86400000);
-export const weekKey = (d: Date = new Date()) => {
-  const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
-  return dayKey(monday);
-};
-const inWeek = (iso: string, week: string) => weekKey(new Date(iso)) === week;
 
 export function trackedDays(state: ProgressState) {
   return [...new Set(state.calculations.map((c) => dayKey(c.date)))].sort();
 }
 
-/** Consecutive calendar days with at least one recorded calculation. */
 export function computeStreaks(days: string[], today = dayKey()) {
   let longest = 0;
   let run = 0;
@@ -77,7 +69,6 @@ export function computeStreaks(days: string[], today = dayKey()) {
   return { current: alive ? run : 0, longest };
 }
 
-/* ---------- levels ---------- */
 export const LEVELS = [
   { level: 1, name: "Starter", min: 0 },
   { level: 2, name: "Explorer", min: 200 },
@@ -96,7 +87,6 @@ export function levelInfo(xp: number) {
 
 export const totalXp = (s: ProgressState) => s.xpLog.reduce((t, e) => t + e.xp, 0);
 
-/* ---------- derived stats ---------- */
 export function stats(s: ProgressState) {
   const days = trackedDays(s);
   const streak = computeStreaks(days);
@@ -110,7 +100,6 @@ export function stats(s: ProgressState) {
   };
 }
 
-/* ---------- achievements ---------- */
 export type AchievementDef = {
   id: string;
   title: string;
@@ -132,12 +121,10 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   { id: "tracker-3", title: "3-Day Tracker", icon: "flame", xp: 150, description: "You completed calculations on 3 different days.", requirement: "Complete calculations on 3 different calendar days.", progress: (s) => P(trackedDays(s).length, 3) },
 ];
 
-/* ---------- daily challenge ---------- */
 export type DailyChallenge = { id: string; title: string; label: string; xp: number; current: number; target: number };
 
 const isToday = (iso: string, today: string) => dayKey(iso) === today;
 
-/** Today's challenge — chosen from the user's actual data, rotating by date. */
 export function dailyChallenge(s: ProgressState, today = dayKey()): DailyChallenge {
   const xp = 100;
   if (!s.baseline) {
@@ -156,7 +143,6 @@ export function dailyChallenge(s: ProgressState, today = dayKey()): DailyChallen
   return options[seed % options.length] ?? options[0]!;
 }
 
-/* ---------- mutations ---------- */
 function award(s: ProgressState, key: string, xp: number, label: string) {
   if (s.xpLog.some((e) => e.key === key)) return;
   s.xpLog.push({ key, xp, label, date: new Date().toISOString() });
@@ -205,11 +191,6 @@ export function recordEnergyAnalysis(s: ProgressState, kwh: number, top: string)
   award(s, `energy-${dayKey()}`, 75, "Completed energy analysis");
 }
 
-export function markBreakdownViewed(s: ProgressState) {
-  if (!s.breakdownViewed) s.breakdownViewed = new Date().toISOString();
-}
-
-/* ---------- store ---------- */
 let cache: ProgressState | null = null;
 
 function read(): ProgressState {
@@ -232,17 +213,7 @@ export function updateProgress(fn: (s: ProgressState) => void) {
   try {
     window.localStorage.setItem(PROGRESS_KEY, JSON.stringify(next));
   } catch {
-    /* storage unavailable — progress stays in memory for this session */
-  }
-  window.dispatchEvent(new Event(EVENT));
-}
-
-export function resetProgress() {
-  cache = emptyProgress();
-  try {
-    window.localStorage.removeItem(PROGRESS_KEY);
-  } catch {
-    /* ignore */
+    /* storage unavailable */
   }
   window.dispatchEvent(new Event(EVENT));
 }
@@ -275,7 +246,6 @@ const subscribe = (cb: () => void) => {
   };
 };
 
-/** Returns null during SSR / before hydration. */
 export function useProgress(): ProgressState | null {
   return useSyncExternalStore(subscribe, read, () => null);
 }

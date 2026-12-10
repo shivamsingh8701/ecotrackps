@@ -1,5 +1,4 @@
 import { Check, Flame, Target } from "lucide-react";
-
 import { ACHIEVEMENTS, dailyChallenge, stats, type ProgressState } from "@/lib/gamification";
 import { cn } from "@/lib/utils";
 import { AchievementIcon, ProfileCard, ProgressBar } from "./eco-ui";

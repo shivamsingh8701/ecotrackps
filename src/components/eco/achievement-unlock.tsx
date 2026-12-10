@@ -1,5 +1,4 @@
 import { Sparkles } from "lucide-react";
-
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ACHIEVEMENTS, dismissUnlock, useProgress } from "@/lib/gamification";

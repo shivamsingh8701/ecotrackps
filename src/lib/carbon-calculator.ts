@@ -74,12 +74,9 @@ export type EmissionFactor = {
   category: Category;
   label: string;
   group?: string;
-  /** Value in the unit below. */
   factor: number;
-  /** Source-reported uplift-adjusted value (kept separately, not used by default). */
   upliftFactor?: number;
   unit: string;
-  /** Activity unit the factor multiplies (km, passenger-km, kWh, kg). */
   activityUnit: string;
   gasType: GasType;
   source: SourceId;
@@ -129,7 +126,6 @@ export const FACTOR_REGISTRY: EmissionFactor[] = [
     page: "p. 1 (value), p. 7 (method)",
     notes: "0.675 tCO₂/MWh = 0.675 kgCO₂/kWh (1 t = 1000 kg; 1 MWh = 1000 kWh).",
   },
-  // Two-wheelers
   tw("tw-scooter-110", "Scooter <110cc", "scooter", 0.0334, 0.0368),
   tw("tw-scooter-150", "Scooter <150cc", "scooter", 0.0351, 0.0387),
   tw("tw-moto-100", "Motorcycle <100cc", "motorcycle", 0.0325, 0.0358),
@@ -138,7 +134,6 @@ export const FACTOR_REGISTRY: EmissionFactor[] = [
   tw("tw-moto-200", "Motorcycle <200cc", "motorcycle", 0.0417, 0.0458),
   tw("tw-moto-300", "Motorcycle <300cc", "motorcycle", 0.054, 0.0595),
   tw("tw-moto-500", "Motorcycle <500cc", "motorcycle", 0.0542, 0.0597),
-  // Four-wheelers
   car("car-small-800-petrol", "Small <800cc", "Gasoline", 0.103, 0.111),
   car("car-small-800-cng", "Small <800cc", "CNG", 0.063, 0.068),
   car("car-small-800-lpg", "Small <800cc", "LPG", 0.138, 0.149),
@@ -159,7 +154,6 @@ export const FACTOR_REGISTRY: EmissionFactor[] = [
   car("car-suv-3000-petrol", "SUV <3000cc", "Gasoline", 0.197, 0.213),
   car("car-suv-3000-diesel", "SUV <3000cc", "Diesel", 0.203, 0.22),
   car("car-muv-2000-petrol", "MUV <2000cc", "Gasoline", 0.213, 0.23),
-  // Bus
   {
     id: "bus-city",
     category: "transport",
@@ -176,7 +170,6 @@ export const FACTOR_REGISTRY: EmissionFactor[] = [
     page: "pp. 23–30 (bus section)",
     notes: "Source states the factor is not applicable to BRTS or intercity transport.",
   },
-  // Food (Pathak et al. 2010, Table 5 — g CO₂e/kg converted to kg CO₂e/kg)
   ...(
     [
       ["wheat", "Wheat / roti", 351],
@@ -294,9 +287,7 @@ export type CarbonResult = {
   transport: number;
   electricity: number;
   food: number;
-  /** null when no verified factor exists for the selected pathway. */
   waste: number | null;
-  /** Indicative arithmetic sum of quantified categories (mixes CO₂ and CO₂e). */
   total: number;
 };
 
@@ -336,8 +327,8 @@ export function calculationLines(input: LifestyleInputs): CalculationLine[] {
       continue;
     }
     const f = getFactor(trip.vehicleId);
-    const input = f.activityUnit === "passenger-km" ? `${fmt(trip.km)} km travelled as one passenger` : `${fmt(trip.km)} km`;
-    lines.push(line("transport", f.label, trip.km, input, f));
+    const inputText = f.activityUnit === "passenger-km" ? `${fmt(trip.km)} km travelled as one passenger` : `${fmt(trip.km)} km`;
+    lines.push(line("transport", f.label, trip.km, inputText, f));
   }
   if (input.electricity > 0) {
     lines.push(line("electricity", "Electricity", input.electricity, `${fmt(input.electricity)} kWh`, getFactor(ELECTRICITY_FACTOR_ID)));
@@ -390,7 +381,6 @@ export type Scenario = { travelKmLess: number; kwhLess: number };
 
 export function applyScenario(input: LifestyleInputs, s: Scenario): LifestyleInputs {
   let remaining = Math.max(0, s.travelKmLess);
-  // Reduce the highest-emitting quantified trips first.
   const order = input.trips
     .map((t, i) => ({ i, f: t.vehicleId && t.mode !== "other" ? getFactor(t.vehicleId).factor : 0 }))
     .sort((a, b) => b.f - a.f);
@@ -458,7 +448,6 @@ export const CATEGORY_SOURCE: Record<Category, string> = {
 
 export const gasUnit = (g: GasType) => (g === "CO2" ? "kgCO₂" : "kgCO₂e");
 
-/** Coach text references only the user's own inputs. */
 export function coachAdvice(input: LifestyleInputs, result: CarbonResult, top: Category | null): string[] {
   const out: string[] = [];
   if (top === "electricity") {
@@ -495,12 +484,6 @@ export function coachAdvice(input: LifestyleInputs, result: CarbonResult, top: C
 
 export type GpsTravelMode = "walking" | "bicycle" | "motorcycle" | "car" | "bus" | "auto" | "metro";
 
-/**
- * Single editable mapping from a GPS trip mode to a registry factor.
- * - walking / bicycle: no fuel combustion → 0 tailpipe CO₂ (factorId null, zero = true).
- * - auto / metro: no verified factor in the registry yet → not quantified (factorId null).
- * - motorcycle / car use a representative registry entry; change it here when needed.
- */
 export const GPS_TRAVEL_MODES: { id: GpsTravelMode; label: string; factorId: string | null; zero?: boolean }[] = [
   { id: "walking", label: "Walking", factorId: null, zero: true },
   { id: "bicycle", label: "Bicycle", factorId: null, zero: true },
@@ -511,7 +494,6 @@ export const GPS_TRAVEL_MODES: { id: GpsTravelMode; label: string; factorId: str
   { id: "metro", label: "Metro", factorId: null },
 ];
 
-/** CO₂ = distance_km × emission_factor, using the registry. Returns null when not quantified. */
 export function travelCarbon(mode: GpsTravelMode, km: number): { kg: number | null; factor: EmissionFactor | null } {
   const m = GPS_TRAVEL_MODES.find((x) => x.id === mode);
   if (!m || !(km >= 0)) return { kg: null, factor: null };
@@ -520,3 +502,198 @@ export function travelCarbon(mode: GpsTravelMode, km: number): { kg: number | nu
   const f = getFactor(m.factorId);
   return { kg: km * f.factor, factor: f };
 }
+
+/* ------------------------------------------------------------------ */
+/* Industrial Intelligence — Stationary Combustion, CEMS & Intensity  */
+/* ------------------------------------------------------------------ */
+
+export type IndustrialFuelId = "diesel" | "natural_gas" | "coal" | "furnace_oil" | "none";
+
+/** IPCC AR6 WG1 Table 7.15 (100-year GWP, fossil methane). */
+export const INDUSTRIAL_GWPS = {
+  CO2: 1,
+  CH4: 29.8,
+  N2O: 273,
+} as const;
+
+export type IndustrialFuelSpec = {
+  id: Exclude<IndustrialFuelId, "none">;
+  label: string;
+  unit: "L" | "m³" | "kg";
+  ncvGjPerUnit: number;
+  co2KgPerGj: number;
+  ch4KgPerGj: number;
+  n2oKgPerGj: number;
+  sourceCitation: string;
+};
+
+/**
+ * Stationary combustion defaults from IPCC 2006 Guidelines Vol. 2 Ch. 2 Table 2.2
+ * (Manufacturing Industries and Construction). Pollutant emissions (PM, NOx, SO2, CO)
+ * are tracked separately and NEVER converted into CO2e.
+ */
+export const INDUSTRIAL_FUEL_FACTORS: Record<Exclude<IndustrialFuelId, "none">, IndustrialFuelSpec> = {
+  diesel: {
+    id: "diesel",
+    label: "Diesel / HSD",
+    unit: "L",
+    ncvGjPerUnit: 0.036,
+    co2KgPerGj: 74.1,
+    ch4KgPerGj: 0.003,
+    n2oKgPerGj: 0.0006,
+    sourceCitation: "IPCC 2006 Vol. 2 Ch. 2 Table 2.2 (Gas/Diesel Oil) + AR6 GWP100",
+  },
+  natural_gas: {
+    id: "natural_gas",
+    label: "Natural Gas",
+    unit: "m³",
+    ncvGjPerUnit: 0.038,
+    co2KgPerGj: 56.1,
+    ch4KgPerGj: 0.001,
+    n2oKgPerGj: 0.0001,
+    sourceCitation: "IPCC 2006 Vol. 2 Ch. 2 Table 2.2 (Natural Gas) + AR6 GWP100",
+  },
+  coal: {
+    id: "coal",
+    label: "Bituminous Coal",
+    unit: "kg",
+    ncvGjPerUnit: 0.0258,
+    co2KgPerGj: 94.6,
+    ch4KgPerGj: 0.001,
+    n2oKgPerGj: 0.0015,
+    sourceCitation: "IPCC 2006 Vol. 2 Ch. 2 Table 2.2 (Other Bituminous Coal) + AR6 GWP100",
+  },
+  furnace_oil: {
+    id: "furnace_oil",
+    label: "Furnace / Residual Oil",
+    unit: "L",
+    ncvGjPerUnit: 0.0404,
+    co2KgPerGj: 77.4,
+    ch4KgPerGj: 0.003,
+    n2oKgPerGj: 0.0006,
+    sourceCitation: "IPCC 2006 Vol. 2 Ch. 2 Table 2.2 (Residual Fuel Oil) + AR6 GWP100",
+  },
+};
+
+export function calculateIndustrialFuelEmissions(fuelId: IndustrialFuelId, quantity: number) {
+  if (fuelId === "none" || !Number.isFinite(quantity) || quantity <= 0) {
+    return { co2Kg: 0, ch4Kg: 0, n2oKg: 0, co2eKg: 0, energyGj: 0, spec: null as IndustrialFuelSpec | null };
+  }
+  const spec = INDUSTRIAL_FUEL_FACTORS[fuelId];
+  const energyGj = quantity * spec.ncvGjPerUnit;
+  const co2Kg = energyGj * spec.co2KgPerGj;
+  const ch4Kg = energyGj * spec.ch4KgPerGj;
+  const n2oKg = energyGj * spec.n2oKgPerGj;
+  const co2eKg =
+    co2Kg * INDUSTRIAL_GWPS.CO2 +
+    ch4Kg * INDUSTRIAL_GWPS.CH4 +
+    n2oKg * INDUSTRIAL_GWPS.N2O;
+  return { co2Kg, ch4Kg, n2oKg, co2eKg, energyGj, spec };
+}
+
+export function calculateIndustrialElectricityEmissions(kwh: number) {
+  const f = getFactor(ELECTRICITY_FACTOR_ID);
+  const safeKwh = Number.isFinite(kwh) && kwh > 0 ? kwh : 0;
+  return {
+    kwh: safeKwh,
+    co2Kg: safeKwh * f.factor,
+    factor: f,
+  };
+}
+
+export function calculateEmissionIntensity(totalEmissionsKg: number, productionOutput: number): number | null {
+  if (!Number.isFinite(totalEmissionsKg) || !Number.isFinite(productionOutput) || productionOutput <= 0) {
+    return null;
+  }
+  return totalEmissionsKg / productionOutput;
+}
+
+export type StackGasInputs = {
+  actualFlowM3PerHr: number | null;
+  temperatureC: number | null;
+  pressureKpa: number;
+  moistureFraction: number;
+  o2MeasuredPct: number;
+  o2ReferencePct: number;
+  coPpm: number | null;
+  noxPpm: number | null;
+  so2Ppm: number | null;
+  pm25UgPerM3: number | null;
+  pm10UgPerM3: number | null;
+};
+
+export type StackMassEmissionResult = {
+  dryNormalFlowNm3PerHr: number | null;
+  o2CorrectionFactor: number;
+  coMgPerNm3: number | null;
+  noxMgPerNm3: number | null;
+  so2MgPerNm3: number | null;
+  coKgPerHr: number | null;
+  noxKgPerHr: number | null;
+  so2KgPerHr: number | null;
+  pm25KgPerHr: number | null;
+  pm10KgPerHr: number | null;
+};
+
+/**
+ * Converts stack gas concentrations + volumetric flow into dry standard mass emission rates (kg/h).
+ * Returns null for any parameter whose sensor reading is unavailable (never coerces missing readings to 0).
+ */
+export function calculateStackMassEmission(input: StackGasInputs): StackMassEmissionResult {
+  const { actualFlowM3PerHr, temperatureC, pressureKpa, moistureFraction, o2MeasuredPct, o2ReferencePct } = input;
+  const o2Denom = Math.max(1, 21 - o2MeasuredPct);
+  const o2CorrectionFactor = (21 - o2ReferencePct) / o2Denom;
+
+  if (
+    actualFlowM3PerHr === null ||
+    temperatureC === null ||
+    !Number.isFinite(actualFlowM3PerHr) ||
+    !Number.isFinite(temperatureC)
+  ) {
+    return {
+      dryNormalFlowNm3PerHr: null,
+      o2CorrectionFactor,
+      coMgPerNm3: null,
+      noxMgPerNm3: null,
+      so2MgPerNm3: null,
+      coKgPerHr: null,
+      noxKgPerHr: null,
+      so2KgPerHr: null,
+      pm25KgPerHr: null,
+      pm10KgPerHr: null,
+    };
+  }
+
+  const dryNormalFlowNm3PerHr =
+    actualFlowM3PerHr *
+    (273.15 / (273.15 + temperatureC)) *
+    (pressureKpa / 101.325) *
+    (1 - moistureFraction);
+
+  const ppmToMgNm3 = (ppm: number | null, mw: number) =>
+    ppm === null ? null : ppm * (mw / 22.414) * o2CorrectionFactor;
+
+  const coMgPerNm3 = ppmToMgNm3(input.coPpm, 28.01);
+  const noxMgPerNm3 = ppmToMgNm3(input.noxPpm, 46.0055);
+  const so2MgPerNm3 = ppmToMgNm3(input.so2Ppm, 64.066);
+
+  const mgNm3ToKgHr = (mgNm3: number | null) =>
+    mgNm3 === null ? null : (mgNm3 * dryNormalFlowNm3PerHr) / 1_000_000;
+
+  const ugM3ToKgHr = (ugM3: number | null) =>
+    ugM3 === null ? null : (ugM3 * o2CorrectionFactor * dryNormalFlowNm3PerHr) / 1_000_000_000;
+
+  return {
+    dryNormalFlowNm3PerHr,
+    o2CorrectionFactor,
+    coMgPerNm3,
+    noxMgPerNm3,
+    so2MgPerNm3,
+    coKgPerHr: mgNm3ToKgHr(coMgPerNm3),
+    noxKgPerHr: mgNm3ToKgHr(noxMgPerNm3),
+    so2KgPerHr: mgNm3ToKgHr(so2MgPerNm3),
+    pm25KgPerHr: ugM3ToKgHr(input.pm25UgPerM3),
+    pm10KgPerHr: ugM3ToKgHr(input.pm10UgPerM3),
+  };
+}
+

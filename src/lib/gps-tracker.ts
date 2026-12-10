@@ -1,8 +1,3 @@
-/**
- * Active GPS Travel Tracking service (browser geolocation).
- * Replaceable later with a native background-GPS implementation exposing the same hook API.
- * Location is only collected between start() and stop().
- */
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export const MAX_ACCURACY_M = 50;
@@ -20,7 +15,6 @@ export const GPS_ERROR_MESSAGES: Record<GpsErrorKind, string> = {
   error: "Unable to track your location. Please try again.",
 };
 
-/** Haversine distance in metres. */
 export function haversineMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
   const R = 6371000;
   const rad = (d: number) => (d * Math.PI) / 180;
@@ -89,7 +83,6 @@ export function useGpsTracker() {
           const d = haversineMeters(last.current, p);
           if (!Number.isFinite(d) || d < 0) return;
           if (d > MAX_JUMP_M) {
-            // Unrealistic jump: ignore, but re-anchor so a genuine new position isn't blocked forever.
             last.current = p;
             return;
           }

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "@tanstack/react-router";
+import { Link } from "react-router-dom";
 import {
   BarChart3,
   Brain,
@@ -15,7 +15,6 @@ import {
   Trophy,
   Zap,
 } from "lucide-react";
-
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { levelInfo, stats, totalXp, type ProgressState } from "@/lib/gamification";
 import { cn } from "@/lib/utils";
@@ -124,7 +123,7 @@ export function ProfileCard({ progress, compact = false }: { progress: ProgressS
           </p>
         </div>
       </div>
-      <dl className={cn("mt-5 grid gap-2 border-t border-border pt-4", compact ? "grid-cols-3" : "grid-cols-3")}>
+      <dl className="mt-5 grid grid-cols-3 gap-2 border-t border-border pt-4">
         <Stat label="Tracking streak" value={`${st.streak.current} day${st.streak.current === 1 ? "" : "s"}`} icon={<Flame className={cn("size-3.5", st.streak.current > 0 ? "text-chart-3" : "text-muted-foreground")} />} />
         <Stat label="Achievements" value={`${unlocked}`} />
         <Stat label="Challenges" value={`${st.challengesDone}`} />
