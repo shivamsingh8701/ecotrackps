@@ -138,6 +138,25 @@ export type ScenarioPresetId =
   | "sensor_failure"
   | "energy_opt";
 
+export interface IndustrialAlert {
+  id: string;
+  severity: "HIGH" | "MEDIUM" | "LOW";
+  parameter: string;
+  thresholdOrBaseline: string;
+  actualValue: string;
+  timestamp: string;
+  sourceSensor: string;
+  dataMode: "SIMULATED" | "DISCONNECTED";
+  recommendedAction: string;
+}
+
+export interface StackMassSample {
+  timestampMs: number;
+  noxKgPerHr: number | null;
+  so2KgPerHr: number | null;
+  pm25KgPerHr: number | null;
+}
+
 export interface IndustrialFactoryState {
   factoryId: string;
   factoryName: string;
@@ -150,6 +169,10 @@ export interface IndustrialFactoryState {
   o2ReferencePct: number;
   stackPressureKpa: number;
   moistureFraction: number;
+  pressureSensorOnline: boolean;
+  moistureSensorOnline: boolean;
+  o2SensorOnline: boolean;
+  applyO2Correction: boolean;
   cemsSensors: Record<CemsSensorKey, CemsSensorNode>;
   airZones: AirQualityZoneConfig[];
   airThresholds: AirQualityThresholds;
@@ -157,6 +180,7 @@ export interface IndustrialFactoryState {
   cumulativeKwh: number;
   cumulativeElapsedHr: number;
   trend: IndustrialTrendPoint[];
+  massSamples: StackMassSample[];
 }
 
 export function createInitialIndustrialState(): IndustrialFactoryState {
@@ -271,6 +295,10 @@ export function createInitialIndustrialState(): IndustrialFactoryState {
     o2ReferencePct: 6,
     stackPressureKpa: 101.8,
     moistureFraction: 0.08,
+    pressureSensorOnline: true,
+    moistureSensorOnline: true,
+    o2SensorOnline: true,
+    applyO2Correction: true,
     cemsSensors,
     airZones,
     airThresholds: { ...DEFAULT_AIR_THRESHOLDS },
@@ -278,6 +306,7 @@ export function createInitialIndustrialState(): IndustrialFactoryState {
     cumulativeKwh: 0,
     cumulativeElapsedHr: 0,
     trend: [],
+    massSamples: [],
   };
 }
 
@@ -301,13 +330,17 @@ export type MachineTelemetry = {
 export type CemsTelemetry = {
   co2Pct: number | null;
   coPpm: number | null;
+  noPpm: number | null;
+  no2Ppm: number | null;
   noxPpm: number | null;
   so2Ppm: number | null;
   pm25UgM3: number | null;
   pm10UgM3: number | null;
   temperatureC: number | null;
   actualFlowM3PerHr: number | null;
-  o2MeasuredPct: number;
+  o2MeasuredPct: number | null;
+  pressureKpa: number | null;
+  moistureFraction: number | null;
   massEmissions: StackMassEmissionResult;
   alerts: string[];
 };
@@ -328,6 +361,7 @@ export type IndustrialMetricsSummary = {
   onlineSensorsCount: number;
   totalSensorsCount: number;
   alerts: string[];
+  structuredAlerts: IndustrialAlert[];
 };
 
 export function computeIndustrialMetrics(state: IndustrialFactoryState): IndustrialMetricsSummary {
@@ -444,19 +478,25 @@ export function computeIndustrialMetrics(state: IndustrialFactoryState): Industr
   const co2Pct = sensorVal("co2", rawCo2Pct);
   const coPpm = sensorVal("co", rawCoPpm);
   const noxPpm = sensorVal("nox", rawNoxPpm);
+  const noPpm = noxPpm === null ? null : noxPpm * 0.90;
+  const no2Ppm = noxPpm === null ? null : noxPpm * 0.10;
   const so2Ppm = sensorVal("so2", rawSo2Ppm);
   const pm25UgM3 = sensorVal("pm", rawPm25);
   const pm10UgM3 = sensorVal("pm", rawPm10);
   const temperatureC = sensorVal("temp", rawTempC);
   const actualFlowM3PerHr = sensorVal("flow", rawFlowM3Hr);
+  const effectiveO2 = state.o2SensorOnline ? o2MeasuredPct : null;
+  const effectivePressure = state.pressureSensorOnline ? state.stackPressureKpa : null;
+  const effectiveMoisture = state.moistureSensorOnline ? state.moistureFraction : null;
 
   const massEmissions = calculateStackMassEmission({
     actualFlowM3PerHr,
     temperatureC,
-    pressureKpa: state.stackPressureKpa,
-    moistureFraction: state.moistureFraction,
-    o2MeasuredPct,
+    pressureKpa: effectivePressure,
+    moistureFraction: effectiveMoisture,
+    o2MeasuredPct: effectiveO2,
     o2ReferencePct: state.o2ReferencePct,
+    applyO2Correction: state.applyO2Correction,
     coPpm,
     noxPpm,
     so2Ppm,
@@ -464,12 +504,67 @@ export function computeIndustrialMetrics(state: IndustrialFactoryState): Industr
     pm10UgPerM3: pm10UgM3,
   });
 
+  const nowIso = new Date().toISOString();
+  const structuredAlerts: IndustrialAlert[] = [];
   const cemsAlerts: string[] = [];
   Object.values(state.cemsSensors).forEach((s) => {
-    if (s.status !== "ONLINE") cemsAlerts.push(`${s.name} (${s.id}) is ${s.status} — reading marked unavailable.`);
+    if (s.status !== "ONLINE") {
+      cemsAlerts.push(`${s.name} (${s.id}) is ${s.status} — reading marked unavailable.`);
+      structuredAlerts.push({
+        id: `alt-cems-${s.id}`,
+        severity: "HIGH",
+        parameter: s.name,
+        thresholdOrBaseline: "ONLINE",
+        actualValue: s.status,
+        timestamp: nowIso,
+        sourceSensor: s.id,
+        dataMode: "DISCONNECTED",
+        recommendedAction: "Verify sensor power, Modbus link, and sampling line integrity.",
+      });
+    }
   });
-  if (pm25UgM3 !== null && pm25UgM3 > 75) cemsAlerts.push(`Elevated stack PM2.5 (${pm25UgM3.toFixed(1)} µg/m³) — inspect baghouse/cyclone filtration.`);
-  if (coPpm !== null && coPpm > 120) cemsAlerts.push(`Elevated stack CO (${coPpm.toFixed(0)} ppm) — check air-fuel combustion ratio.`);
+  if (!state.pressureSensorOnline || !state.moistureSensorOnline || (state.applyO2Correction && !state.o2SensorOnline)) {
+    cemsAlerts.push(`Flow normalization INCOMPLETE — missing: ${massEmissions.missingInputs.join(", ")}.`);
+    structuredAlerts.push({
+      id: "alt-cems-norm",
+      severity: "MEDIUM",
+      parameter: "CEMS Flow Normalization",
+      thresholdOrBaseline: "All required transmitters online",
+      actualValue: "INSUFFICIENT DATA",
+      timestamp: nowIso,
+      sourceSensor: "CEMS-PT-ABS / H2O / O2",
+      dataMode: "DISCONNECTED",
+      recommendedAction: "Enable or restore pressure, moisture, and O₂ analyzers for dry Nm³/h conversion.",
+    });
+  }
+  if (pm25UgM3 !== null && pm25UgM3 > 75) {
+    cemsAlerts.push(`Elevated stack PM2.5 (${pm25UgM3.toFixed(1)} µg/m³) — inspect baghouse/cyclone filtration.`);
+    structuredAlerts.push({
+      id: "alt-cems-pm25",
+      severity: "HIGH",
+      parameter: "Stack PM2.5",
+      thresholdOrBaseline: "75 µg/m³ (illustrative)",
+      actualValue: `${pm25UgM3.toFixed(1)} µg/m³`,
+      timestamp: nowIso,
+      sourceSensor: state.cemsSensors.pm.id,
+      dataMode: "SIMULATED",
+      recommendedAction: "Inspect baghouse filter bags and differential pressure drop.",
+    });
+  }
+  if (coPpm !== null && coPpm > 120) {
+    cemsAlerts.push(`Elevated stack CO (${coPpm.toFixed(0)} ppm) — check air-fuel combustion ratio.`);
+    structuredAlerts.push({
+      id: "alt-cems-co",
+      severity: "HIGH",
+      parameter: "Stack CO",
+      thresholdOrBaseline: "120 ppm (illustrative)",
+      actualValue: `${coPpm.toFixed(0)} ppm`,
+      timestamp: nowIso,
+      sourceSensor: state.cemsSensors.co.id,
+      dataMode: "SIMULATED",
+      recommendedAction: "Tune air-fuel damper and O₂ trim controller.",
+    });
+  }
   cemsAlerts.forEach((a) => alerts.push(`Chimney CHIM-01: ${a}`));
 
   // 4. Factory Premises Air Quality
@@ -561,13 +656,17 @@ export function computeIndustrialMetrics(state: IndustrialFactoryState): Industr
     cems: {
       co2Pct,
       coPpm,
+      noPpm,
+      no2Ppm,
       noxPpm,
       so2Ppm,
       pm25UgM3,
       pm10UgM3,
       temperatureC,
       actualFlowM3PerHr,
-      o2MeasuredPct,
+      o2MeasuredPct: effectiveO2,
+      pressureKpa: effectivePressure,
+      moistureFraction: effectiveMoisture,
       massEmissions,
       alerts: cemsAlerts,
     },
@@ -582,8 +681,9 @@ export function computeIndustrialMetrics(state: IndustrialFactoryState): Industr
     threePhaseCurrentA,
     weightedPowerFactor,
     onlineSensorsCount: cemsOnline + iaqOnline + mchOnline,
-    totalSensorsCount,
+    totalSensorsCount: totalSensorsCount,
     alerts,
+    structuredAlerts,
   };
 }
 
@@ -657,7 +757,7 @@ export function generateIndustrialRecommendations(
       priority: "HIGH",
       title: "Tune combustion air-fuel control",
       detectedIssue: `Stack CO concentration reached ${metrics.cems.coPpm.toFixed(0)} ppm (incomplete combustion indicator).`,
-      supportingReadings: `CO: ${metrics.cems.coPpm.toFixed(0)} ppm · O₂: ${metrics.cems.o2MeasuredPct.toFixed(1)}%`,
+      supportingReadings: `CO: ${metrics.cems.coPpm.toFixed(0)} ppm · O₂: ${metrics.cems.o2MeasuredPct !== null ? `${metrics.cems.o2MeasuredPct.toFixed(1)}%` : "UNAVAILABLE"}`,
       suggestedAction: "Inspect damper actuators and O₂ trim controller to eliminate fuel-rich pockets.",
       expectedBenefit: "Improves combustion completeness and reduces CO pollutant mass emissions.",
       estimatedSavings: null,

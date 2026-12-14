@@ -2,7 +2,8 @@ import { Flame, Pause, Play, Radio, RotateCcw, Square, Wifi, WifiOff } from "luc
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { INDUSTRIAL_FUEL_FACTORS, type IndustrialFuelId } from "@/lib/carbon-calculator";
+import { Switch } from "@/components/ui/switch";
+import { INDUSTRIAL_FUEL_FACTORS, integrateTimeWeightedMass, type IndustrialFuelId } from "@/lib/carbon-calculator";
 import type { CemsSensorKey, IndustrialFactoryState, IndustrialMetricsSummary } from "@/lib/industrial-simulation";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +20,7 @@ export function IndustrialChimneyCems({
   onFuelChange,
   onToggleAbnormal,
   onToggleSensor,
+  onToggleAuxSensor,
 }: {
   state: IndustrialFactoryState;
   metrics: IndustrialMetricsSummary;
@@ -32,6 +34,7 @@ export function IndustrialChimneyCems({
   onFuelChange: (fuel: Exclude<IndustrialFuelId, "none">) => void;
   onToggleAbnormal: () => void;
   onToggleSensor: (key: CemsSensorKey) => void;
+  onToggleAuxSensor: (key: "pressureSensorOnline" | "moistureSensorOnline" | "o2SensorOnline" | "applyO2Correction") => void;
 }) {
   const { cems } = metrics;
   const activeFuel =
@@ -115,9 +118,15 @@ export function IndustrialChimneyCems({
             sub={cems.massEmissions.coKgPerHr !== null ? `${cems.massEmissions.coMgPerNm3?.toFixed(1)} mg/Nm³ · ${cems.massEmissions.coKgPerHr.toFixed(3)} kg/h` : "Mass rate unavailable"}
           />
           <StatBox
-            label="NOx (as NO₂)"
+            label="Total NOx (NO + NO₂)"
             value={cems.noxPpm !== null ? `${cems.noxPpm.toFixed(1)} ppm` : "UNAVAILABLE"}
-            sub={cems.massEmissions.noxKgPerHr !== null ? `${cems.massEmissions.noxMgPerNm3?.toFixed(1)} mg/Nm³ · ${cems.massEmissions.noxKgPerHr.toFixed(3)} kg/h` : "Mass rate unavailable"}
+            sub={
+              cems.noPpm !== null && cems.no2Ppm !== null
+                ? `NO: ${cems.noPpm.toFixed(0)} · NO₂: ${cems.no2Ppm.toFixed(0)} ppm${
+                    cems.massEmissions.noxKgPerHr !== null ? ` · ${cems.massEmissions.noxKgPerHr.toFixed(3)} kg/h` : ""
+                  }`
+                : "Mass rate unavailable"
+            }
           />
           <StatBox
             label="SO₂ (Electrochemical)"
@@ -137,25 +146,41 @@ export function IndustrialChimneyCems({
           <StatBox
             label="Exhaust Temp & O₂"
             value={cems.temperatureC !== null ? `${cems.temperatureC.toFixed(1)} °C` : "UNAVAILABLE"}
-            sub={`O₂ meas: ${cems.o2MeasuredPct.toFixed(1)}% · Ref: ${state.o2ReferencePct}%`}
+            sub={`O₂ meas: ${cems.o2MeasuredPct !== null ? `${cems.o2MeasuredPct.toFixed(1)}%` : "UNAVAILABLE"} · Ref: ${state.o2ReferencePct}%`}
           />
           <StatBox
             label="Dry Normal Flow"
-            value={cems.massEmissions.dryNormalFlowNm3PerHr !== null ? `${cems.massEmissions.dryNormalFlowNm3PerHr.toFixed(0)} Nm³/h` : "UNAVAILABLE"}
+            value={cems.massEmissions.dryNormalFlowNm3PerHr !== null ? `${cems.massEmissions.dryNormalFlowNm3PerHr.toFixed(0)} Nm³/h` : "INSUFFICIENT DATA"}
             sub={`Actual: ${cems.actualFlowM3PerHr !== null ? `${cems.actualFlowM3PerHr.toFixed(0)} m³/h` : "UNAVAILABLE"}`}
           />
         </div>
 
-        {/* Calculation Method Transparency */}
+        {/* Calculation Method Transparency & Time-Weighted Mass Integration */}
         <div className="mt-4 rounded-md border border-border bg-background p-3.5 text-xs leading-5 text-muted-foreground">
-          <p className="font-semibold text-foreground">Stack Mass Emission Method &amp; Assumptions</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold text-foreground">Stack Mass Emission Method &amp; Normalization Status</p>
+            <span className={cems.massEmissions.status === "VALID" ? "rounded bg-surface-soft px-2 py-0.5 font-semibold text-primary" : "rounded bg-destructive/10 px-2 py-0.5 font-semibold text-destructive"}>
+              {cems.massEmissions.status}
+            </span>
+          </div>
           <p className="mt-1 font-mono">
-            Q_dry,Nm³/h = Q_actual × (273.15 / (273.15 + T)) × (P / 101.325) × (1 − B_ws) · C_corr = C_meas × (21 − O₂_ref) / (21 − O₂_meas)
+            Q_normal,dry = Q_actual × ({cems.massEmissions.normalTempK} K / T_K) × (P_abs / {cems.massEmissions.normalPressureKpa} kPa) × (1 − B_ws) · Molar vol = {cems.massEmissions.molarVolumeM3PerKmol.toFixed(3)} m³/kmol
           </p>
           <p className="mt-1">
-            Assumptions: P = {state.stackPressureKpa} kPa, moisture B_ws = {(state.moistureFraction * 100).toFixed(0)}%, O₂ reference = {state.o2ReferencePct}%.
-            Gas concentration alone does not establish total mass — if flow or temperature sensors fail, mass emission rates are marked UNAVAILABLE.
+            P = {cems.pressureKpa !== null ? `${cems.pressureKpa} kPa` : "MISSING"}, B_ws = {cems.moistureFraction !== null ? `${(cems.moistureFraction * 100).toFixed(0)}%` : "MISSING"}, O₂ correction = {state.applyO2Correction ? (cems.massEmissions.o2CorrectionFactor !== null ? `×${cems.massEmissions.o2CorrectionFactor.toFixed(2)} (ref ${state.o2ReferencePct}%)` : "INCOMPLETE") : "Disabled"}.
+            {cems.massEmissions.missingInputs.length > 0 && (
+              <span className="font-medium text-destructive"> Missing: {cems.massEmissions.missingInputs.join(", ")}.</span>
+            )}
           </p>
+          {(() => {
+            const noxInt = integrateTimeWeightedMass(state.massSamples.map((s) => ({ timestampMs: s.timestampMs, rateKgPerHr: s.noxKgPerHr })));
+            return (
+              <p className="mt-1 text-foreground">
+                Time-weighted NOx mass integration ({state.massSamples.length} samples):{" "}
+                {noxInt.totalKg !== null ? `${noxInt.totalKg.toFixed(5)} kg over ${noxInt.integratedHours.toFixed(3)} h` : "Start monitoring to accumulate ≥2 time-aligned samples."}
+              </p>
+            );
+          })()}
         </div>
 
         {/* Simulation Controls */}
@@ -213,6 +238,25 @@ export function IndustrialChimneyCems({
               <Button type="button" size="sm" variant={state.abnormalEmissions ? "destructive" : "outline"} onClick={onToggleAbnormal}>
                 {state.abnormalEmissions ? "Clear Abnormal Emissions" : "Simulate Abnormal Emissions"}
               </Button>
+            </div>
+            <div className="space-y-2 border-t border-border pt-3 text-xs">
+              <p className="font-semibold text-foreground">Optional Normalization Inputs (Section C9)</p>
+              <label className="flex items-center justify-between gap-2">
+                <span>Pressure Transmitter (CEMS-PT-ABS)</span>
+                <Switch checked={state.pressureSensorOnline} onCheckedChange={() => onToggleAuxSensor("pressureSensorOnline")} />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Moisture Analyzer (CEMS-H2O-M)</span>
+                <Switch checked={state.moistureSensorOnline} onCheckedChange={() => onToggleAuxSensor("moistureSensorOnline")} />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>O₂ Analyzer (CEMS-O2-ANL)</span>
+                <Switch checked={state.o2SensorOnline} onCheckedChange={() => onToggleAuxSensor("o2SensorOnline")} />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Apply Reference O₂ Correction</span>
+                <Switch checked={state.applyO2Correction} onCheckedChange={() => onToggleAuxSensor("applyO2Correction")} />
+              </label>
             </div>
           </div>
         </section>

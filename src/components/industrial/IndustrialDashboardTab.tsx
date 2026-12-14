@@ -232,13 +232,31 @@ export function IndustrialDashboardTab({
           {metrics.alerts.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">No active threshold or sensor-fault alerts.</p>
           ) : (
-            <ul className="mt-3 space-y-2">
-              {metrics.alerts.map((a, i) => (
-                <li key={i} className="flex items-start gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {a}
-                </li>
+            <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+              {metrics.structuredAlerts.map((sa) => (
+                <div key={sa.id} className="rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 font-semibold text-destructive">
+                      <AlertTriangle className="size-3.5 shrink-0" /> [{sa.severity}] {sa.parameter}
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {sa.sourceSensor} · {sa.dataMode}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-foreground">
+                    Actual: <strong>{sa.actualValue}</strong> (Threshold/Baseline: {sa.thresholdOrBaseline})
+                  </p>
+                  <p className="mt-0.5 text-muted-foreground">Action: {sa.recommendedAction}</p>
+                </div>
               ))}
-            </ul>
+              {metrics.alerts
+                .filter((a) => !a.startsWith("Chimney CHIM-01:"))
+                .map((a, i) => (
+                  <p key={i} className="flex items-start gap-2 rounded-md border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {a}
+                  </p>
+                ))}
+            </div>
           )}
         </section>
 

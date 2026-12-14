@@ -36,6 +36,7 @@ export function SmartFoodScaleSim() {
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [txActive, setTxActive] = useState(false);
+  const [trayItems, setTrayItems] = useState<{ id: string; factorId: string | null; label: string; grams: number; co2e: number | null }[]>([]);
 
   const selected = FOOD_OPTIONS.find((x) => x.id === selectedId) ?? FOOD_OPTIONS[0]!;
   const netGrams = Math.max(0, grossGrams - tareOffset);
@@ -120,6 +121,9 @@ export function SmartFoodScaleSim() {
             <h2 className="mt-1 text-xl font-semibold">ESP32 + 5 kg Load Cell + HX711</h2>
           </div>
           <div className="flex items-center gap-2 text-xs">
+            <span className="rounded bg-surface-soft px-2 py-0.5 font-semibold text-primary">
+              {sensorOnline ? "SIMULATED" : "DISCONNECTED"}
+            </span>
             <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium", sensorOnline ? "bg-surface-soft text-primary" : "bg-destructive/10 text-destructive")}>
               {sensorOnline ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
               {sensorOnline ? "HX711 Ready" : "Load Cell Offline"}
@@ -186,6 +190,21 @@ export function SmartFoodScaleSim() {
           <Button type="button" onClick={handleSave}>
             <Save /> Save reading
           </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={netGrams <= 0 || !calibrated || !sensorOnline}
+            onClick={() => {
+              setTrayItems((prev) => [
+                ...prev,
+                { id: `${Date.now()}`, factorId: selected.factorId, label: selected.label, grams: netGrams, co2e: estimatedCo2e },
+              ]);
+              setTareOffset(grossGrams);
+              bumpSim();
+            }}
+          >
+            <Plus /> Add to meal tray &amp; tare
+          </Button>
           <Button type="button" variant="outline" onClick={handleTare}>
             Tare scale
           </Button>
@@ -196,6 +215,50 @@ export function SmartFoodScaleSim() {
             <RotateCcw /> Reset
           </Button>
         </div>
+
+        {trayItems.length > 0 && (
+          <div className="mt-5 rounded-md border border-border bg-background p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase text-primary">Multi-item meal tray ({trayItems.length})</p>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  let count = 0;
+                  trayItems.forEach((item, idx) => {
+                    const res = submitSensorReading({
+                      deviceId: "ESP32-HX711-SCALE-01",
+                      deviceType: "smart-food-scale",
+                      simulationId: `tray-${item.id}-${idx}`,
+                      dataSource: "SIMULATED",
+                      payload: {
+                        kind: "food",
+                        foodItemId: item.factorId,
+                        foodLabel: item.label,
+                        grams: item.grams,
+                        calibrated,
+                        tared: true,
+                      },
+                    });
+                    if (res.ok) count++;
+                  });
+                  setTrayItems([]);
+                  setSavedNotice(`Saved ${count} food tray item(s) to EcoTrack Food engine.`);
+                }}
+              >
+                Save all tray items
+              </Button>
+            </div>
+            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {trayItems.map((t) => (
+                <li key={t.id} className="flex justify-between">
+                  <span>{t.label}</span>
+                  <span className="font-mono">{t.grams.toFixed(1)} g · {t.co2e === null ? "Not quantified" : `${t.co2e.toFixed(4)} kgCO₂e`}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <aside className="space-y-5">

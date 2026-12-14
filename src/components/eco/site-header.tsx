@@ -57,7 +57,13 @@ export function SiteHeader() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem asChild>
-                <Link to="/methodology">Methodology &amp; Sources</Link>
+                <Link to="/methodology">Methodology &amp; Data Framework</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/reports">Reports (PDF / CSV)</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/calibration">Sensor Registry &amp; Calibration</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/track">GPS Travel Tracker</Link>
@@ -88,7 +94,13 @@ export function SiteHeader() {
               </Link>
             ))}
             <Link to="/methodology" onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
-              Methodology &amp; Sources
+              Methodology &amp; Data Framework
+            </Link>
+            <Link to="/reports" onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              Reports (PDF / CSV)
+            </Link>
+            <Link to="/calibration" onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              Sensor Registry &amp; Calibration
             </Link>
             <Link to="/track" onClick={() => setOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
               GPS Travel Tracker

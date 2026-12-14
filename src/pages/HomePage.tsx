@@ -583,7 +583,13 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem asChild>
-                <Link to="/methodology">Methodology &amp; Sources</Link>
+                <Link to="/methodology">Methodology &amp; Data Framework</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/reports">Reports (PDF / CSV)</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/calibration">Sensor Registry &amp; Calibration</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/challenges">Challenges</Link>
@@ -628,7 +634,13 @@ function Header({ mobileOpen, setMobileOpen }: { mobileOpen: boolean; setMobileO
               Industrial Intelligence
             </Link>
             <Link to="/methodology" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
-              Methodology &amp; Sources
+              Methodology &amp; Data Framework
+            </Link>
+            <Link to="/reports" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              Reports (PDF / CSV)
+            </Link>
+            <Link to="/calibration" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
+              Sensor Registry &amp; Calibration
             </Link>
             <Link to="/challenges" onClick={() => setMobileOpen(false)} className="rounded-md px-3 py-3 text-sm font-medium hover:bg-muted">
               Challenges

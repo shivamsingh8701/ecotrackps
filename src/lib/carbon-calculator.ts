@@ -16,12 +16,24 @@ import { z } from "zod";
 
 export type SourceId = "ghgp" | "cea" | "indiaghg" | "pathak";
 
+export type FactorVerificationStatus =
+  | "VERIFIED"
+  | "PARTIALLY VERIFIED"
+  | "UNVERIFIED"
+  | "MISSING"
+  | "EXPIRED / NEEDS REVIEW";
+
 export type Source = {
   id: SourceId;
   ref: number;
   short: string;
+  organization: string;
   citation: string;
   location: string;
+  publicationDate: string;
+  retrievalDate: string;
+  verificationStatus: FactorVerificationStatus;
+  limitations: string;
   url?: string;
 };
 
@@ -30,34 +42,54 @@ export const SOURCES: Record<SourceId, Source> = {
     id: "ghgp",
     ref: 1,
     short: "GHG Protocol GPC",
+    organization: "World Resources Institute / C40 / ICLEI",
     citation: "GHG Protocol. Global Protocol for Community-Scale Greenhouse Gas Emission Inventories.",
     location: "Equation 5.1, printed p. 52: GHG emissions = Activity data × Emission factor.",
+    publicationDate: "2014 (GPC)",
+    retrievalDate: "2026-12-09",
+    verificationStatus: "VERIFIED",
+    limitations: "Methodology framework equation; emission factors must come from region-appropriate sources.",
     url: "https://ghgprotocol.org/ghg-protocol-cities",
   },
   cea: {
     id: "cea",
     ref: 2,
     short: "CEA India — FY2025–26",
+    organization: "Central Electricity Authority, Ministry of Power, Government of India",
     citation:
       "Central Electricity Authority, Government of India. CO₂ Baseline Database for the Indian Power Sector. User Guide, Version 22.0, August 2026.",
     location: "Printed p. 1 (0.675 tCO₂/MWh value); printed p. 7 (weighted-average method).",
+    publicationDate: "August 2026",
+    retrievalDate: "2026-12-09",
+    verificationStatus: "VERIFIED",
+    limitations: "Reports CO₂ only (excludes CH₄/N₂O and T&D losses); national weighted-average grid factor.",
     url: "https://cea.nic.in/cdm-co2-baseline-database/?lang=en",
   },
   indiaghg: {
     id: "indiaghg",
     ref: 3,
     short: "India GHG Program / WRI — 2015",
+    organization: "India GHG Program / WRI India / CII / TERI",
     citation: "India GHG Program / WRI. India Specific Road Transport Emission Factors. Version 1.0, 2015.",
     location: "Transport methodology and factor tables, printed pp. 23–30.",
+    publicationDate: "2015 (v1.0)",
+    retrievalDate: "2026-12-09",
+    verificationStatus: "VERIFIED",
+    limitations: "Published 2015 (tank-to-wheel tailpipe CO₂ only); review needed for newer BS-VI vehicle fleets.",
     url: "https://indiaghgp.org/road-transport-emission-factors",
   },
   pathak: {
     id: "pathak",
     ref: 4,
     short: "Pathak et al. — 2010",
+    organization: "Indian Agricultural Research Institute (Peer-reviewed journal)",
     citation:
       "Pathak, H., Jain, N., Bhatia, A., Patel, J., Aggarwal, P.K. Carbon footprints of Indian food items. Agriculture, Ecosystems & Environment, 139(1–2), 66–73, 2010. DOI: 10.1016/j.agee.2010.07.002",
     location: "Table 5, printed p. 72.",
+    publicationDate: "2010",
+    retrievalDate: "2026-12-09",
+    verificationStatus: "PARTIALLY VERIFIED",
+    limitations: "2010 study-specific lifecycle boundary (excludes retail storage & some losses); provisional for current diets.",
     url: "https://doi.org/10.1016/j.agee.2010.07.002",
   },
 };
@@ -611,10 +643,13 @@ export function calculateEmissionIntensity(totalEmissionsKg: number, productionO
 export type StackGasInputs = {
   actualFlowM3PerHr: number | null;
   temperatureC: number | null;
-  pressureKpa: number;
-  moistureFraction: number;
-  o2MeasuredPct: number;
-  o2ReferencePct: number;
+  pressureKpa: number | null;
+  moistureFraction: number | null;
+  o2MeasuredPct: number | null;
+  o2ReferencePct: number | null;
+  applyO2Correction?: boolean;
+  normalTempK?: number;
+  normalPressureKpa?: number;
   coPpm: number | null;
   noxPpm: number | null;
   so2Ppm: number | null;
@@ -623,8 +658,13 @@ export type StackGasInputs = {
 };
 
 export type StackMassEmissionResult = {
+  status: "VALID" | "INSUFFICIENT DATA";
+  missingInputs: string[];
+  normalTempK: number;
+  normalPressureKpa: number;
+  molarVolumeM3PerKmol: number;
   dryNormalFlowNm3PerHr: number | null;
-  o2CorrectionFactor: number;
+  o2CorrectionFactor: number | null;
   coMgPerNm3: number | null;
   noxMgPerNm3: number | null;
   so2MgPerNm3: number | null;
@@ -635,22 +675,66 @@ export type StackMassEmissionResult = {
   pm10KgPerHr: number | null;
 };
 
+export const GAS_MOLECULAR_WEIGHTS = {
+  CO: 28.01,
+  NO: 30.006,
+  NO2: 46.0055,
+  NOx_as_NO2: 46.0055,
+  SO2: 64.066,
+  CO2: 44.01,
+} as const;
+
 /**
  * Converts stack gas concentrations + volumetric flow into dry standard mass emission rates (kg/h).
- * Returns null for any parameter whose sensor reading is unavailable (never coerces missing readings to 0).
+ * Returns "INSUFFICIENT DATA" and null values whenever any required normalization or sensor input is unavailable.
  */
 export function calculateStackMassEmission(input: StackGasInputs): StackMassEmissionResult {
-  const { actualFlowM3PerHr, temperatureC, pressureKpa, moistureFraction, o2MeasuredPct, o2ReferencePct } = input;
-  const o2Denom = Math.max(1, 21 - o2MeasuredPct);
-  const o2CorrectionFactor = (21 - o2ReferencePct) / o2Denom;
+  const normalTempK = input.normalTempK ?? 273.15;
+  const normalPressureKpa = input.normalPressureKpa ?? 101.325;
+  const molarVolumeM3PerKmol = (8.314462618 * normalTempK) / normalPressureKpa;
+  const applyO2 = input.applyO2Correction ?? true;
+
+  const missingInputs: string[] = [];
+  if (input.actualFlowM3PerHr === null || !Number.isFinite(input.actualFlowM3PerHr)) missingInputs.push("Stack actual flow (m³/h)");
+  if (input.temperatureC === null || !Number.isFinite(input.temperatureC) || input.temperatureC <= -273.15) missingInputs.push("Stack gas temperature (°C)");
+  if (input.pressureKpa === null || !Number.isFinite(input.pressureKpa) || input.pressureKpa <= 0) missingInputs.push("Stack absolute pressure (kPa)");
+  if (input.moistureFraction === null || !Number.isFinite(input.moistureFraction) || input.moistureFraction < 0 || input.moistureFraction >= 1) missingInputs.push("Moisture fraction (B_ws)");
+
+  let o2CorrectionFactor: number | null = 1;
+  if (applyO2) {
+    if (
+      input.o2MeasuredPct === null ||
+      input.o2ReferencePct === null ||
+      !Number.isFinite(input.o2MeasuredPct) ||
+      !Number.isFinite(input.o2ReferencePct) ||
+      input.o2MeasuredPct >= 20.95
+    ) {
+      o2CorrectionFactor = null;
+      missingInputs.push("Valid O₂ analyzer & reference O₂%");
+    } else {
+      o2CorrectionFactor = (21 - input.o2ReferencePct) / (21 - input.o2MeasuredPct);
+    }
+  }
 
   if (
-    actualFlowM3PerHr === null ||
-    temperatureC === null ||
-    !Number.isFinite(actualFlowM3PerHr) ||
-    !Number.isFinite(temperatureC)
+    input.actualFlowM3PerHr === null ||
+    input.temperatureC === null ||
+    input.pressureKpa === null ||
+    input.moistureFraction === null ||
+    !Number.isFinite(input.actualFlowM3PerHr) ||
+    !Number.isFinite(input.temperatureC) ||
+    !Number.isFinite(input.pressureKpa) ||
+    !Number.isFinite(input.moistureFraction) ||
+    input.pressureKpa <= 0 ||
+    input.moistureFraction < 0 ||
+    input.moistureFraction >= 1
   ) {
     return {
+      status: "INSUFFICIENT DATA",
+      missingInputs,
+      normalTempK,
+      normalPressureKpa,
+      molarVolumeM3PerKmol,
       dryNormalFlowNm3PerHr: null,
       o2CorrectionFactor,
       coMgPerNm3: null,
@@ -664,26 +748,36 @@ export function calculateStackMassEmission(input: StackGasInputs): StackMassEmis
     };
   }
 
+  const tempK = 273.15 + input.temperatureC;
   const dryNormalFlowNm3PerHr =
-    actualFlowM3PerHr *
-    (273.15 / (273.15 + temperatureC)) *
-    (pressureKpa / 101.325) *
-    (1 - moistureFraction);
+    input.actualFlowM3PerHr *
+    (normalTempK / tempK) *
+    (input.pressureKpa / normalPressureKpa) *
+    (1 - input.moistureFraction);
 
   const ppmToMgNm3 = (ppm: number | null, mw: number) =>
-    ppm === null ? null : ppm * (mw / 22.414) * o2CorrectionFactor;
+    ppm === null || !Number.isFinite(ppm) || o2CorrectionFactor === null
+      ? null
+      : ppm * (mw / molarVolumeM3PerKmol) * o2CorrectionFactor;
 
-  const coMgPerNm3 = ppmToMgNm3(input.coPpm, 28.01);
-  const noxMgPerNm3 = ppmToMgNm3(input.noxPpm, 46.0055);
-  const so2MgPerNm3 = ppmToMgNm3(input.so2Ppm, 64.066);
+  const coMgPerNm3 = ppmToMgNm3(input.coPpm, GAS_MOLECULAR_WEIGHTS.CO);
+  const noxMgPerNm3 = ppmToMgNm3(input.noxPpm, GAS_MOLECULAR_WEIGHTS.NOx_as_NO2);
+  const so2MgPerNm3 = ppmToMgNm3(input.so2Ppm, GAS_MOLECULAR_WEIGHTS.SO2);
 
   const mgNm3ToKgHr = (mgNm3: number | null) =>
     mgNm3 === null ? null : (mgNm3 * dryNormalFlowNm3PerHr) / 1_000_000;
 
   const ugM3ToKgHr = (ugM3: number | null) =>
-    ugM3 === null ? null : (ugM3 * o2CorrectionFactor * dryNormalFlowNm3PerHr) / 1_000_000_000;
+    ugM3 === null || !Number.isFinite(ugM3) || o2CorrectionFactor === null
+      ? null
+      : (ugM3 * o2CorrectionFactor * dryNormalFlowNm3PerHr) / 1_000_000_000;
 
   return {
+    status: o2CorrectionFactor === null ? "INSUFFICIENT DATA" : "VALID",
+    missingInputs,
+    normalTempK,
+    normalPressureKpa,
+    molarVolumeM3PerKmol,
     dryNormalFlowNm3PerHr,
     o2CorrectionFactor,
     coMgPerNm3,
@@ -694,6 +788,86 @@ export function calculateStackMassEmission(input: StackGasInputs): StackMassEmis
     so2KgPerHr: mgNm3ToKgHr(so2MgPerNm3),
     pm25KgPerHr: ugM3ToKgHr(input.pm25UgPerM3),
     pm10KgPerHr: ugM3ToKgHr(input.pm10UgPerM3),
+  };
+}
+
+/**
+ * Time-weighted trapezoidal integration over valid time-aligned mass-rate samples.
+ * Never multiplies a single instantaneous reading by 24h.
+ */
+export function integrateTimeWeightedMass(
+  samples: { timestampMs: number; rateKgPerHr: number | null }[],
+): { totalKg: number | null; integratedHours: number; validIntervals: number; skippedIntervals: number } {
+  const sorted = [...samples].sort((a, b) => a.timestampMs - b.timestampMs);
+  let totalKg = 0;
+  let integratedHours = 0;
+  let validIntervals = 0;
+  let skippedIntervals = 0;
+
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1]!;
+    const curr = sorted[i]!;
+    const dtHours = (curr.timestampMs - prev.timestampMs) / 3_600_000;
+    if (
+      dtHours <= 0 ||
+      prev.rateKgPerHr === null ||
+      curr.rateKgPerHr === null ||
+      !Number.isFinite(prev.rateKgPerHr) ||
+      !Number.isFinite(curr.rateKgPerHr)
+    ) {
+      skippedIntervals++;
+      continue;
+    }
+    totalKg += ((prev.rateKgPerHr + curr.rateKgPerHr) / 2) * dtHours;
+    integratedHours += dtHours;
+    validIntervals++;
+  }
+
+  return {
+    totalKg: validIntervals > 0 ? totalKg : null,
+    integratedHours,
+    validIntervals,
+    skippedIntervals,
+  };
+}
+
+/** Applies linear calibration correction only when explicitly approved. */
+export function applyLinearCalibration(
+  rawValue: number | null,
+  slope: number,
+  offset: number,
+  approved: boolean,
+): number | null {
+  if (rawValue === null || !Number.isFinite(rawValue)) return null;
+  if (!approved || !Number.isFinite(slope) || !Number.isFinite(offset)) return rawValue;
+  return rawValue * slope + offset;
+}
+
+/** Separates verified, provisional (partially verified / unverified), and unquantified totals. */
+export function calculateVerificationBreakdown(input: LifestyleInputs) {
+  const lines = calculationLines(input);
+  let verifiedTotal = 0;
+  let provisionalTotal = 0;
+  const unquantified: CalculationLine[] = [];
+
+  for (const l of lines) {
+    if (l.result === null || !l.factor) {
+      unquantified.push(l);
+      continue;
+    }
+    const status = SOURCES[l.factor.source].verificationStatus;
+    if (status === "VERIFIED") {
+      verifiedTotal += l.result;
+    } else {
+      provisionalTotal += l.result;
+    }
+  }
+
+  return {
+    lines,
+    verifiedTotal,
+    provisionalTotal,
+    unquantified,
   };
 }
 

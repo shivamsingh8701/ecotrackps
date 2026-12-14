@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
+  Box,
   Building2,
   Cpu,
   Factory,
+  FileText,
   Flame,
   Lightbulb,
   ShieldAlert,
   ShieldCheck,
   User,
   Wind,
+  Wrench,
   Zap,
 } from "lucide-react";
 import { SiteHeader } from "@/components/eco/site-header";
@@ -22,6 +25,12 @@ import { IndustrialAirQuality } from "@/components/industrial/IndustrialAirQuali
 import { IndustrialEnergyFuel } from "@/components/industrial/IndustrialEnergyFuel";
 import { IndustrialRecommendations } from "@/components/industrial/IndustrialRecommendations";
 import { IndustrialComplianceSafety } from "@/components/industrial/IndustrialComplianceSafety";
+import { CalibrationMaintenanceTab } from "@/components/industrial/CalibrationMaintenanceTab";
+import { ReportGeneratorPanel } from "@/components/eco/ReportGeneratorPanel";
+
+const IndustrialDigitalTwin3D = lazy(() =>
+  import("@/components/industrial/IndustrialDigitalTwin3D").then((m) => ({ default: m.IndustrialDigitalTwin3D })),
+);
 import { industrialRepository, type AccountScope, type IndustrialSensorRecord } from "@/lib/industrial-integration";
 import {
   applyScenarioPreset,
@@ -39,20 +48,26 @@ import { cn } from "@/lib/utils";
 
 type IndustrialTab =
   | "dashboard"
+  | "twin3d"
   | "chimney"
   | "machines"
   | "air"
   | "energy"
   | "recommendations"
+  | "calibration"
+  | "reports"
   | "safety";
 
 const TABS: { id: IndustrialTab; label: string; icon: typeof Factory }[] = [
-  { id: "dashboard", label: "Dashboard & Reports", icon: Activity },
+  { id: "dashboard", label: "Dashboard", icon: Activity },
+  { id: "twin3d", label: "3D Digital Twin", icon: Box },
   { id: "chimney", label: "Chimney & CEMS", icon: Flame },
   { id: "machines", label: "Machine Tracker", icon: Cpu },
   { id: "air", label: "Air Quality", icon: Wind },
   { id: "energy", label: "Energy & Fuel", icon: Zap },
   { id: "recommendations", label: "Lab & Recommendations", icon: Lightbulb },
+  { id: "calibration", label: "Calibration & Registry", icon: Wrench },
+  { id: "reports", label: "Reports (PDF/CSV)", icon: FileText },
   { id: "safety", label: "Compliance & Safety", icon: ShieldCheck },
 ];
 
@@ -96,6 +111,15 @@ export default function IndustrialPage() {
           cumulativeElapsedHr: prev.cumulativeElapsedHr + deltaHr,
           cumulativeKwh: prev.cumulativeKwh + m.totalActivePowerKw * deltaHr,
           trend: nextTrend,
+          massSamples: [
+            ...prev.massSamples,
+            {
+              timestampMs: Date.now(),
+              noxKgPerHr: m.cems.massEmissions.noxKgPerHr,
+              so2KgPerHr: m.cems.massEmissions.so2KgPerHr,
+              pm25KgPerHr: m.cems.massEmissions.pm25KgPerHr,
+            },
+          ].slice(-120),
         };
       });
     }, 1000);
@@ -263,6 +287,11 @@ export default function IndustrialPage() {
           {tab === "dashboard" && (
             <IndustrialDashboardTab state={state} metrics={metrics} onSaveSnapshot={handleSaveSnapshot} />
           )}
+          {tab === "twin3d" && (
+            <Suspense fallback={<div className="rounded-lg border border-border bg-card p-8 text-center text-sm text-muted-foreground">Loading 3D Industrial Digital Twin…</div>}>
+              <IndustrialDigitalTwin3D state={state} metrics={metrics} />
+            </Suspense>
+          )}
           {tab === "chimney" && (
             <IndustrialChimneyCems
               state={state}
@@ -312,6 +341,7 @@ export default function IndustrialPage() {
                   },
                 }))
               }
+              onToggleAuxSensor={(key) => setState((s) => ({ ...s, [key]: !s[key] }))}
             />
           )}
           {tab === "machines" && (
@@ -396,6 +426,8 @@ export default function IndustrialPage() {
               onSelectScenario={(preset: ScenarioPresetId) => setState((s) => applyScenarioPreset(s, preset))}
             />
           )}
+          {tab === "calibration" && <CalibrationMaintenanceTab />}
+          {tab === "reports" && <ReportGeneratorPanel industrialState={state} industrialMetrics={metrics} />}
           {tab === "safety" && <IndustrialComplianceSafety state={state} />}
         </div>
       </div>

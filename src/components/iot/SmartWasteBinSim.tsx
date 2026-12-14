@@ -91,6 +91,9 @@ export function SmartWasteBinSim() {
             <h2 className="mt-1 text-xl font-semibold">ESP32 + HC-SR04 + Load Cell + Servo Lid</h2>
           </div>
           <div className="flex items-center gap-2 text-xs">
+            <span className="rounded bg-surface-soft px-2 py-0.5 font-semibold text-primary">
+              {sensorOnline ? "SIMULATED" : "DISCONNECTED"}
+            </span>
             <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium", sensorOnline ? "bg-surface-soft text-primary" : "bg-destructive/10 text-destructive")}>
               {sensorOnline ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
               {sensorOnline ? "Sensors Online" : "Sensor Fault"}
@@ -156,7 +159,7 @@ export function SmartWasteBinSim() {
 
         <p className="mt-4 flex gap-2 rounded-md border border-border bg-background p-3 text-xs leading-5 text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-          Ultrasonic distance (HC-SR04) and waste weight (Load Cell) are measured independently. {WASTE_NOT_QUANTIFIED}
+          Ultrasonic distance (HC-SR04) and waste mass (Load Cell) are measured independently; SG90 servo is a lid actuator only. Fill % never calculates treatment emissions. {WASTE_NOT_QUANTIFIED}
         </p>
 
         {errorMsg && <p role="alert" className="mt-4 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">{errorMsg}</p>}

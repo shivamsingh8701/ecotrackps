@@ -8,6 +8,8 @@ const ChallengesPage = lazy(() => import("@/pages/ChallengesPage"));
 const TrackPage = lazy(() => import("@/pages/TrackPage"));
 const IoTLabPage = lazy(() => import("@/pages/IoTLabPage"));
 const IndustrialPage = lazy(() => import("@/pages/IndustrialPage"));
+const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
+const CalibrationPage = lazy(() => import("@/pages/CalibrationPage"));
 
 function PageFallback() {
   return (
@@ -50,6 +52,8 @@ export function App() {
           <Route path="/track" element={<TrackPage />} />
           <Route path="/iot-lab" element={<IoTLabPage />} />
           <Route path="/industrial" element={<IndustrialPage />} />
+          <Route path="/reports" element={<ReportsPage />} />
+          <Route path="/calibration" element={<CalibrationPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>

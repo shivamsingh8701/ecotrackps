@@ -158,6 +158,9 @@ export function SmartElectricitySim() {
             <h2 className="mt-1 text-xl font-semibold">ESP32 + PZEM-004T Energy Meter</h2>
           </div>
           <div className="flex items-center gap-2 text-xs">
+            <span className="rounded bg-surface-soft px-2 py-0.5 font-semibold text-primary">
+              {sensorOnline ? "SIMULATED" : "DISCONNECTED"}
+            </span>
             <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium", sensorOnline ? "bg-surface-soft text-primary" : "bg-destructive/10 text-destructive")}>
               {sensorOnline ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
               {sensorOnline ? "PZEM-004T Online" : "Sensor Disconnected"}
@@ -171,7 +174,7 @@ export function SmartElectricitySim() {
         {/* Digital Energy Meter Readout */}
         <div className="mt-5 rounded-md border border-border bg-foreground p-5 text-background">
           <div className="flex items-center justify-between text-xs text-background/70">
-            <span>DIGITAL ENERGY METER · VIRTUAL LOAD</span>
+            <span>DIGITAL ENERGY METER · VIRTUAL LOAD · {sensorOnline ? "50.00 Hz" : "-- Hz"}</span>
             <span>Simulated Window: {elapsedSimHours.toFixed(2)} h</span>
           </div>
           <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3">

@@ -172,25 +172,33 @@ export function Methodology() {
               <caption className="sr-only">Emission factor registry</caption>
               <thead className="bg-muted text-muted-foreground">
                 <tr>
-                  {["Factor", "Value", "Unit", "Uplift-adjusted", "Source", "Year", "Page", "Geography", "Boundary"].map((h) => (
+                  {["Factor", "Value", "Unit", "Status", "Uplift-adjusted", "Source", "Year", "Page", "Geography", "Boundary"].map((h) => (
                     <th key={h} scope="col" className="px-3 py-2 font-medium">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {FACTOR_REGISTRY.map((f) => (
-                  <tr key={f.id} className="border-t border-border align-top">
-                    <td className="px-3 py-2 font-medium">{f.label}</td>
-                    <td className="px-3 py-2">{f.factor}</td>
-                    <td className="px-3 py-2">{f.unit}</td>
-                    <td className="px-3 py-2">{f.upliftFactor ?? "—"}</td>
-                    <td className="px-3 py-2"><SourceLink factor={f} /></td>
-                    <td className="px-3 py-2">{f.sourceYear}</td>
-                    <td className="px-3 py-2">{f.page}</td>
-                    <td className="px-3 py-2">{f.geography}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{f.boundary}</td>
-                  </tr>
-                ))}
+                {FACTOR_REGISTRY.map((f) => {
+                  const status = SOURCES[f.source].verificationStatus;
+                  return (
+                    <tr key={f.id} className="border-t border-border align-top">
+                      <td className="px-3 py-2 font-medium">{f.label}</td>
+                      <td className="px-3 py-2">{f.factor}</td>
+                      <td className="px-3 py-2">{f.unit}</td>
+                      <td className="px-3 py-2">
+                        <span className={status === "VERIFIED" ? "rounded bg-surface-soft px-1.5 py-0.5 font-semibold text-primary" : "rounded bg-accent px-1.5 py-0.5 font-semibold text-accent-foreground"}>
+                          {status}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2">{f.upliftFactor ?? "—"}</td>
+                      <td className="px-3 py-2"><SourceLink factor={f} /></td>
+                      <td className="px-3 py-2">{f.sourceYear}</td>
+                      <td className="px-3 py-2">{f.page}</td>
+                      <td className="px-3 py-2">{f.geography}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{f.boundary}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

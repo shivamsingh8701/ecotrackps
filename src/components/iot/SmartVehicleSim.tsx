@@ -10,6 +10,7 @@ import {
   vehiclesForMode,
   type TransportMode,
 } from "@/lib/carbon-calculator";
+import { haversineMeters } from "@/lib/gps-tracker";
 import { submitSensorReading } from "@/lib/sensor-integration";
 import { cn } from "@/lib/utils";
 
@@ -92,8 +93,10 @@ export function SmartVehicleSim() {
 
   const progress = targetKm > 0 ? Math.min(1, distanceKm / targetKm) : 0;
   const [lat, lng] = interpolateCoords(route.waypoints, progress);
+  const startPt = route.waypoints[0]!;
+  const straightHaversineKm = haversineMeters({ lat: startPt[0], lng: startPt[1] }, { lat, lng }) / 1000;
   const estimatedCo2 = factor ? distanceKm * factor.factor : null;
-  // Approximate fuel burn from tailpipe CO2 (~2.31 kg CO2/L petrol) when OBD-II is enabled for motorized private modes.
+  // GPS does NOT measure fuel; OBD-II estimate is derived solely when telematics is enabled.
   const estimatedFuelL =
     obdConnected && estimatedCo2 !== null && (mode === "car" || mode === "motorcycle" || mode === "scooter")
       ? estimatedCo2 / 2.31
@@ -261,9 +264,12 @@ export function SmartVehicleSim() {
             <h2 className="mt-1 text-xl font-semibold">ESP32 + NEO-6M GPS + Telematics</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded bg-surface-soft px-2 py-0.5 font-semibold text-primary">
+              {gpsConnected ? "SIMULATED" : "DISCONNECTED"}
+            </span>
             <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium", gpsConnected ? "bg-surface-soft text-primary" : "bg-destructive/10 text-destructive")}>
               {gpsConnected ? <Wifi className="size-3.5" /> : <WifiOff className="size-3.5" />}
-              {gpsConnected ? "GPS Fix: 3D (8 sats)" : "GPS Signal Lost"}
+              {gpsConnected ? "GPS Fix: 3D (8 sats · HDOP 1.1)" : "GPS Signal Lost"}
             </span>
             <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium", txActive ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
               <Radio className="size-3.5" /> {txActive ? "TX Saving…" : deviceState}
@@ -293,10 +299,13 @@ export function SmartVehicleSim() {
           </svg>
           <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
             <Readout label="Speedometer" value={`${speedKmh} km/h`} />
-            <Readout label="Distance" value={`${distanceKm.toFixed(2)} / ${targetKm.toFixed(1)} km`} />
-            <Readout label="Trip duration" value={clock(elapsedSec)} />
+            <Readout label="Route Distance" value={`${distanceKm.toFixed(2)} / ${targetKm.toFixed(1)} km`} />
+            <Readout label="Haversine Δ" value={`${straightHaversineKm.toFixed(2)} km`} />
             <Readout label="GPS Coords" value={gpsConnected ? `${lat.toFixed(4)}, ${lng.toFixed(4)}` : "NO FIX"} />
           </div>
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Duration: {clock(elapsedSec)} · NEO-6M GPS measures position &amp; distance only (never fuel or emissions directly).
+          </p>
         </div>
 
         {/* Hardware & Estimation Telemetry */}
@@ -355,6 +364,34 @@ export function SmartVehicleSim() {
           <Button type="button" variant="outline" onClick={handleReset}>
             <RotateCcw /> Reset
           </Button>
+          {!gpsConnected && targetKm > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                const res = submitSensorReading({
+                  deviceId: "MANUAL-FALLBACK",
+                  deviceType: "smart-vehicle",
+                  simulationId: `manual-${Date.now()}`,
+                  dataSource: "MANUAL",
+                  payload: {
+                    kind: "transport",
+                    mode,
+                    vehicleId,
+                    distanceKm: targetKm,
+                    durationSec: 0,
+                    avgSpeedKmh: 0,
+                    estimatedFuelLiters: null,
+                    startCoords: "MANUAL",
+                    endCoords: "MANUAL",
+                  },
+                });
+                if (res.ok) setSavedNotice(`Manual fallback saved (${targetKm} km) because GPS was unavailable.`);
+              }}
+            >
+              Use manual fallback ({targetKm} km)
+            </Button>
+          )}
         </div>
       </section>
 
